@@ -37,8 +37,13 @@ type Supplier struct {
 	CurrencyCode string                `gorm:"column:currency_code;size:10" json:"currencyCode"`
 	Status       int                   `gorm:"column:status;type:tinyint;not null" json:"status"`
 	Remark       string                `gorm:"column:remark;size:500" json:"remark"`
-	CreatedAt    int64                 `gorm:"column:created_at;autoCreateTime:false" json:"createdAt"`
-	UpdatedAt    int64                 `gorm:"column:updated_at;autoUpdateTime:false" json:"updatedAt"`
+	// Operator-tunable admission gate for this supplier. Enabled by default and
+	// only applied to suppliers whose adapter respects host pacing.
+	RateLimitEnabled    bool  `gorm:"column:rate_limit_enabled" json:"rateLimitEnabled"`
+	RateLimitIntervalMs int   `gorm:"column:rate_limit_interval_ms" json:"rateLimitIntervalMs"`
+	RateLimitQueueMs    int   `gorm:"column:rate_limit_queue_ms" json:"rateLimitQueueMs"`
+	CreatedAt           int64 `gorm:"column:created_at;autoCreateTime:false" json:"createdAt"`
+	UpdatedAt           int64 `gorm:"column:updated_at;autoUpdateTime:false" json:"updatedAt"`
 }
 
 func (Supplier) TableName() string { return "common.suppliers" }

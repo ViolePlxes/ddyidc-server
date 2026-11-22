@@ -12,19 +12,42 @@ import (
 )
 
 type SupplierInput struct {
-	Name         string  `json:"name"`
-	Type         string  `json:"type"`
-	URL          string  `json:"url"`
-	Username     string  `json:"username"`
-	Token        string  `json:"token"`
-	Secret       string  `json:"secret"`
-	Rate         float64 `json:"rate"`
-	CurrencyCode string  `json:"currencyCode"`
-	Status       int     `json:"status"`
-	Remark       string  `json:"remark"`
+	Name                string  `json:"name"`
+	Type                string  `json:"type"`
+	URL                 string  `json:"url"`
+	Username            string  `json:"username"`
+	Token               string  `json:"token"`
+	Secret              string  `json:"secret"`
+	Rate                float64 `json:"rate"`
+	CurrencyCode        string  `json:"currencyCode"`
+	Status              int     `json:"status"`
+	Remark              string  `json:"remark"`
+	RateLimitEnabled    *bool   `json:"rateLimitEnabled"`
+	RateLimitIntervalMs *int    `json:"rateLimitIntervalMs"`
+	RateLimitQueueMs    *int    `json:"rateLimitQueueMs"`
 }
 
 func sanitizeSupplier(v model.Supplier) model.Supplier { v.Token = ""; v.Secret = ""; return v }
+
+// Admission defaults: the historical 2s spacing with a 60s queue budget. Bounds
+// keep an operator typo from disabling the gate by accident (interval) or from
+// parking a paid delivery for hours (queue).
+const (
+	defaultRateLimitIntervalMs = 2000
+	defaultRateLimitQueueMs    = 60000
+	maxRateLimitIntervalMs     = 600000
+	maxRateLimitQueueMs        = 600000
+)
+
+func validateRateLimit(interval, queue int) error {
+	if interval < 0 || interval > maxRateLimitIntervalMs {
+		return fmt.Errorf("最小间隔必须在 0 到 %d 毫秒之间", maxRateLimitIntervalMs)
+	}
+	if queue < 0 || queue > maxRateLimitQueueMs {
+		return fmt.Errorf("排队上限必须在 0 到 %d 毫秒之间（0 表示不等待）", maxRateLimitQueueMs)
+	}
+	return nil
+}
 
 func (s *Store) CreateSupplier(in SupplierInput) (model.Supplier, error) {
 	in.URL = strings.TrimRight(strings.TrimSpace(in.URL), "/")
@@ -65,7 +88,20 @@ func (s *Store) CreateSupplier(in SupplierInput) (model.Supplier, error) {
 	if e != nil {
 		return model.Supplier{}, e
 	}
-	v := model.Supplier{Name: in.Name, Type: in.Type, URL: in.URL, Username: in.Username, Token: token, Secret: secret, Rate: in.Rate, CurrencyCode: in.CurrencyCode, Status: in.Status, Remark: in.Remark}
+	rateEnabled, rateInterval, rateQueue := true, defaultRateLimitIntervalMs, defaultRateLimitQueueMs
+	if in.RateLimitEnabled != nil {
+		rateEnabled = *in.RateLimitEnabled
+	}
+	if in.RateLimitIntervalMs != nil {
+		rateInterval = *in.RateLimitIntervalMs
+	}
+	if in.RateLimitQueueMs != nil {
+		rateQueue = *in.RateLimitQueueMs
+	}
+	if e := validateRateLimit(rateInterval, rateQueue); e != nil {
+		return model.Supplier{}, e
+	}
+	v := model.Supplier{Name: in.Name, Type: in.Type, URL: in.URL, Username: in.Username, Token: token, Secret: secret, Rate: in.Rate, CurrencyCode: in.CurrencyCode, Status: in.Status, Remark: in.Remark, RateLimitEnabled: rateEnabled, RateLimitIntervalMs: rateInterval, RateLimitQueueMs: rateQueue}
 	if s.isMemory() {
 		s.mu.Lock()
 		v.ID = id()
@@ -147,6 +183,21 @@ func (s *Store) UpdateSupplier(key string, in SupplierInput) (model.Supplier, er
 	if in.Status != 0 {
 		v.Status = in.Status
 	}
+	interval, queue := v.RateLimitIntervalMs, v.RateLimitQueueMs
+	enabled := v.RateLimitEnabled
+	if in.RateLimitEnabled != nil {
+		enabled = *in.RateLimitEnabled
+	}
+	if in.RateLimitIntervalMs != nil {
+		interval = *in.RateLimitIntervalMs
+	}
+	if in.RateLimitQueueMs != nil {
+		queue = *in.RateLimitQueueMs
+	}
+	if e := validateRateLimit(interval, queue); e != nil {
+		return v, e
+	}
+	v.RateLimitEnabled, v.RateLimitIntervalMs, v.RateLimitQueueMs = enabled, interval, queue
 	v.Remark = in.Remark
 	if in.Token != "" {
 		v.Token, e = s.encrypt(in.Token)

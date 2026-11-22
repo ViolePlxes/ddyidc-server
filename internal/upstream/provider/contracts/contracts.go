@@ -16,6 +16,11 @@ type Supplier struct {
 	Status                                       int
 	// Catalogue imports opt in; user machine operations stay unthrottled.
 	LimitRequests bool
+	// Host admission gate, operator-tunable in 供应商管理. Zero values fall back to
+	// the historical 2s spacing and 60s queue wait.
+	RateLimitEnabled  bool
+	RateLimitInterval time.Duration
+	RateLimitQueue    time.Duration
 	// AuthorizeRequest rechecks module and account state before every external attempt.
 	AuthorizeRequest func(method, path string) error `json:"-"`
 }
@@ -360,6 +365,7 @@ type RenewalQuote struct {
 	Amount         string `json:"amount"`
 	Duration       int64  `json:"duration"`
 }
+
 // RenewalInvoicePreparer creates the upstream renewal invoice before the
 // customer is charged, so an upstream rejection never leaves a paid order
 // without a renewal invoice.

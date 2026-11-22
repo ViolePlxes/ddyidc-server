@@ -63,7 +63,7 @@ func (s *Store) decrypt(value string) (string, error) {
 	return cryptoutil.Decrypt(value, s.aesKey)
 }
 func toProvider(v model.Supplier) provider.Supplier {
-	return provider.Supplier{ID: v.ID, Name: v.Name, Type: v.Type, URL: v.URL, Username: v.Username, Token: v.Token, Secret: v.Secret, Rate: v.Rate, CurrencyCode: v.CurrencyCode, Status: v.Status}
+	return provider.Supplier{ID: v.ID, Name: v.Name, Type: v.Type, URL: v.URL, Username: v.Username, Token: v.Token, Secret: v.Secret, Rate: v.Rate, CurrencyCode: v.CurrencyCode, Status: v.Status, RateLimitEnabled: v.RateLimitEnabled, RateLimitInterval: time.Duration(v.RateLimitIntervalMs) * time.Millisecond, RateLimitQueue: time.Duration(v.RateLimitQueueMs) * time.Millisecond}
 }
 
 // Default is initialized in main only after the database and crypto config are ready.

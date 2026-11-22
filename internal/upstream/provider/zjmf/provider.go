@@ -931,22 +931,15 @@ func (p *Provider) request(method, endpoint string, body io.Reader, contentType,
 				return nil, 0, err
 			}
 		}
-		if isQKIDC && (p.Supplier.LimitRequests || metrics.IsBackground(ctx)) {
-			// The supplier keeps a per-host minimum spacing; how long we are willing
-			// to queue for it must not be shorter than the procurement budget, or a
-			// paid order is abandoned before the request is even written.
-			slotLimit := 8 * time.Second
-			switch {
-			case p.paymentContext:
-				// Payment runs after the invoice exists: give it a much longer
-				// queue budget instead of aborting the only payment attempt.
-				slotLimit = 25 * time.Second
-			case p.procurementContext && method == http.MethodPost:
-				// Cart add / settle only count once the request is written; waiting
-				// in the queue is free and always preferable to a false "unknown".
-				slotLimit = 60 * time.Second
+		// Admission gate. Both the spacing and how long we are willing to queue are
+		// configured per supplier in 供应商管理; an operator can disable it or slow a
+		// supplier down when it starts rejecting traffic for rate reasons.
+		if isQKIDC && (p.Supplier.RateLimitEnabled || p.Supplier.LimitRequests) && p.Supplier.RateLimitQueue > 0 {
+			interval := p.Supplier.RateLimitInterval
+			if interval < 0 {
+				interval = 0
 			}
-			if err := waitForRequestSlotContext(ctx, parsed.Hostname(), 2*time.Second, slotLimit); err != nil {
+			if err := waitForRequestSlotContext(ctx, parsed.Hostname(), interval, p.Supplier.RateLimitQueue); err != nil {
 				if p.paymentContext {
 					return nil, 0, &contracts.ProcurementFailure{Stage: "payment", Code: "payment_not_sent", RequestWritten: false, Cause: err}
 				}
