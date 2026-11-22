@@ -147,9 +147,10 @@ func Finish(ctx context.Context, database *gorm.DB, task *Task, runErr error) er
 			changes["status"], changes["safe_error"] = "pending", "采购暂时不可用，尚未提交开通，等待重试"
 			changes["available_at"] = gorm.Expr("DATE_ADD(NOW(3), INTERVAL ? SECOND)", delay)
 		} else {
-			// Retrying is safe but the budget is gone: park it where an operator
-			// will see it, and mirror that decision into the finance ledger.
-			changes["status"] = "unknown"
+			// Retrying is safe but the budget is gone. The work is terminally
+			// failed (nothing reached the supplier), so it must not masquerade as
+			// "unknown"; the ledger records that a human has to act.
+			changes["status"] = "failed"
 			changes["safe_error"] = "采购重试已耗尽，上游未收到请求，需人工核对后重新执行"
 			exhausted = true
 		}
