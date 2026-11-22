@@ -74,5 +74,9 @@
   "073_certification_tencent.sql": {
     "sha256": "12fa61dc4e251038d62f631d9a4270a9138c52c4f466f490171380edd076f200",
     "rollbackCompatible": true
+  },
+  "073_supplier_rate_limit.sql": {
+    "sha256": "9d5b994d4efc0a7798eb4268a258f959345b0591cc35359a1ddb6572a51aef13",
+    "rollbackCompatible": true
   }
 }
