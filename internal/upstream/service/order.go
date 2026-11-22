@@ -207,15 +207,12 @@ func preflightRetryable(table string, evidence *contracts.ProcurementFailure) bo
 	if evidence.Stage == "payment" {
 		return false
 	}
-	if evidence.Stage == "quote" && (evidence.Code == "timeout" || evidence.Code == "network") {
+	// "queue" is our own admission gate: the request was never handed to the
+	// supplier, so replaying it cannot duplicate anything upstream.
+	if evidence.Stage == "queue" && !evidence.RequestWritten {
 		return true
 	}
-	// An explicit pre-execution rejection (rate limit / forbidden) never creates an
-	// order either, so it is safe to replay within the same bounded budget.
-	if evidence.HTTPStatus == 429 || evidence.HTTPStatus == 403 {
-		return true
-	}
-	return !evidence.RequestWritten && evidence.HTTPStatus == 0
+	return evidence.Stage == "quote" && (evidence.Code == "timeout" || evidence.Code == "network")
 }
 
 // financeFailureStatus maps procurement evidence onto the finance ledger states.

@@ -16,21 +16,24 @@ func TestPreflightRetryable(t *testing.T) {
 		{"quote timeout", unit, &contracts.ProcurementFailure{Stage: "quote", Code: "timeout"}, true},
 		{"quote network", unit, &contracts.ProcurementFailure{Stage: "quote", Code: "network"}, true},
 		{
-			// The queue gate aborts before the request is written: identical to the
-			// settled "unknown forever" incident INS194495872943.
+			// The admission gate aborts before the request is written. This is the
+			// INS194495872943 incident: previously it parked the paid order at
+			// "unknown" with no retry at all.
 			name: "queue wait never wrote the request", table: unit,
 			evidence: &contracts.ProcurementFailure{Stage: "queue", Code: "timeout", RequestWritten: false},
 			want:     true,
 		},
 		{
-			name: "settle never wrote the request", table: unit,
+			// A settle that may have been written must never be replayed blindly;
+			// that is what keeps an uncertain delivery from buying a second machine.
+			name: "settle may have reached the supplier", table: unit,
 			evidence: &contracts.ProcurementFailure{Stage: "cart_settle", Code: "timeout"},
-			want:     true,
+			want:     false,
 		},
 		{
-			name: "rate limited by supplier", table: unit,
-			evidence: &contracts.ProcurementFailure{Stage: "cart_add", Code: "supplier_rejected", HTTPStatus: 429, RequestWritten: true},
-			want:     true,
+			name: "queue stage that somehow wrote", table: unit,
+			evidence: &contracts.ProcurementFailure{Stage: "queue", Code: "timeout", RequestWritten: true},
+			want:     false,
 		},
 		{
 			name: "request reached the supplier", table: unit,
