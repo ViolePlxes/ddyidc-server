@@ -170,15 +170,17 @@ func (s *Store) failProvision(table string, link *model.UpstreamOrder, failure e
 	defer cancel()
 	evidence := contracts.ClassifyProcurementFailure("provider", failure)
 	status := "unknown"
-	retry := table == "order.unit_procurements" && evidence.Stage == "quote" && (evidence.Code == "timeout" || evidence.Code == "network")
+	retry := preflightRetryable(table, evidence)
 	if retry {
 		status = "not_submitted"
 	}
-	// CAS against the durably saved read-only phase. If the database cannot
-	// prove this phase, fail closed; neither unit nor task may be requeued.
+	// CAS against the durable evidence that nothing was charged: the supplier
+	// order is still "pending", no host id was ever bound and the payment step
+	// was not reached. If the database cannot prove that, fail closed; neither
+	// unit nor task may be requeued.
 	query := s.db.WithContext(ctx).Table(table).Where("id = ?", link.ID)
 	if retry {
-		query = query.Where("status='quote' AND upstream_order_id='pending' AND COALESCE(upstream_host_id,'')='' ")
+		query = query.Where("upstream_order_id='pending' AND COALESCE(upstream_host_id,'')='' AND status<>'payment'")
 	}
 	result := query.Updates(map[string]any{"status": status, "last_error": evidence.Error(), "updated_at": now()})
 	err := result.Error
@@ -191,6 +193,29 @@ func (s *Store) failProvision(table string, link *model.UpstreamOrder, failure e
 		return &contracts.SafePreflightRetry{Cause: evidence}
 	}
 	return failure
+}
+
+// preflightRetryable reports whether a failed procurement attempt can be replayed
+// without a human. Only attempts that provably never reached the supplier qualify:
+// a quote-stage timeout or network error, or any pre-payment stage where the HTTP
+// request was never written. This mirrors the finance system's retry_scheduled
+// behaviour instead of parking a paid order at "unknown" forever.
+func preflightRetryable(table string, evidence *contracts.ProcurementFailure) bool {
+	if table != "order.unit_procurements" || evidence == nil {
+		return false
+	}
+	if evidence.Stage == "payment" {
+		return false
+	}
+	if evidence.Stage == "quote" && (evidence.Code == "timeout" || evidence.Code == "network") {
+		return true
+	}
+	// An explicit pre-execution rejection (rate limit / forbidden) never creates an
+	// order either, so it is safe to replay within the same bounded budget.
+	if evidence.HTTPStatus == 429 || evidence.HTTPStatus == 403 {
+		return true
+	}
+	return !evidence.RequestWritten && evidence.HTTPStatus == 0
 }
 
 // financeFailureStatus maps procurement evidence onto the finance ledger states.

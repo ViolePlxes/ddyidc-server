@@ -932,15 +932,28 @@ func (p *Provider) request(method, endpoint string, body io.Reader, contentType,
 			}
 		}
 		if isQKIDC && (p.Supplier.LimitRequests || metrics.IsBackground(ctx)) {
+			// The supplier keeps a per-host minimum spacing; how long we are willing
+			// to queue for it must not be shorter than the procurement budget, or a
+			// paid order is abandoned before the request is even written.
 			slotLimit := 8 * time.Second
-			if p.paymentContext {
+			switch {
+			case p.paymentContext:
 				// Payment runs after the invoice exists: give it a much longer
 				// queue budget instead of aborting the only payment attempt.
 				slotLimit = 25 * time.Second
+			case p.procurementContext && method == http.MethodPost:
+				// Cart add / settle only count once the request is written; waiting
+				// in the queue is free and always preferable to a false "unknown".
+				slotLimit = 60 * time.Second
 			}
 			if err := waitForRequestSlotContext(ctx, parsed.Hostname(), 2*time.Second, slotLimit); err != nil {
 				if p.paymentContext {
 					return nil, 0, &contracts.ProcurementFailure{Stage: "payment", Code: "payment_not_sent", RequestWritten: false, Cause: err}
+				}
+				if p.procurementContext {
+					// Never written, so this is a definite pre-execution failure and
+					// stays retryable instead of surfacing as an unknown charge.
+					return nil, 0, &contracts.ProcurementFailure{Stage: "queue", Code: "timeout", RequestWritten: false, Cause: err}
 				}
 				return nil, 0, err
 			}
@@ -2005,8 +2018,6 @@ func splitEndpoint(value string) (string, string, bool) {
 	}
 	return strings.Trim(host, "[]"), strconv.Itoa(number), true
 }
-
-
 
 // financeInstanceAddresses reads the finance host address endpoint. Cloud PC
 // products expose their NAT address as ip:port in this list instead of

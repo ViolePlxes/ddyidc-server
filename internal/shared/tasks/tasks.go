@@ -139,12 +139,19 @@ func Finish(ctx context.Context, database *gorm.DB, task *Task, runErr error) er
 	}
 	changes := map[string]any{"status": status, "safe_error": message, "updated_at": gorm.Expr("NOW(3)")}
 	var safe interface{ SafeToRetry() bool }
+	exhausted := false
 	if runErr != nil && strings.HasPrefix(task.TaskKey, "delivery-unit:") && errors.As(runErr, &safe) && safe.SafeToRetry() {
-		changes["status"], changes["safe_error"] = "failed", "采购前报价连续失败，尚未提交开通，请检查连接后处理"
+		changes["status"], changes["safe_error"] = "failed", "采购重试已耗尽，上游未收到请求，请人工核对后重试"
 		if task.Attempt < 4 {
 			delay := []int{30, 120, 300}[max(0, task.Attempt-1)]
-			changes["status"], changes["safe_error"] = "pending", "采购前报价暂时不可用，尚未提交开通，等待重试"
+			changes["status"], changes["safe_error"] = "pending", "采购暂时不可用，尚未提交开通，等待重试"
 			changes["available_at"] = gorm.Expr("DATE_ADD(NOW(3), INTERVAL ? SECOND)", delay)
+		} else {
+			// Retrying is safe but the budget is gone: park it where an operator
+			// will see it, and mirror that decision into the finance ledger.
+			changes["status"] = "unknown"
+			changes["safe_error"] = "采购重试已耗尽，上游未收到请求，需人工核对后重新执行"
+			exhausted = true
 		}
 	}
 	result := database.WithContext(ctx).Model(&Task{}).Where("id=? AND status='running' AND lease_token=? AND lease_until>NOW(3)", task.ID, task.LeaseToken).Updates(changes)
@@ -154,7 +161,22 @@ func Finish(ctx context.Context, database *gorm.DB, task *Task, runErr error) er
 	if result.RowsAffected != 1 {
 		return fmt.Errorf("task lease lost: %d", task.ID)
 	}
+	if exhausted {
+		markDeliveryManualReconcile(database, task.TaskKey)
+	}
 	return nil
+}
+
+// markDeliveryManualReconcile mirrors an exhausted delivery retry into the finance
+// ledger so the row no longer claims it is still retryable. Best effort: a missing
+// ledger table or a non-finance supplier must never fail the task itself.
+func markDeliveryManualReconcile(database *gorm.DB, taskKey string) {
+	unit := strings.TrimPrefix(taskKey, "delivery-unit:")
+	if unit == "" {
+		return
+	}
+	_ = database.Exec("UPDATE `order`.`execution_events` SET status=?, error_message=?, updated_at=NOW(3) WHERE module=? AND idempotency_key=?",
+		"manual_reconcile", "重试已耗尽，需人工核对", "delivery", "delivery:"+unit).Error
 }
 
 func Run(ctx context.Context, database *gorm.DB, handle func(context.Context, *Task) error) {
