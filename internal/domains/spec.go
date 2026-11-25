@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 //go:embed operations.json
@@ -211,5 +212,98 @@ func validateInput(op OperationSpec, input map[string]string) (map[string]string
 	if op.Key == "3.28.check" {
 		result["comm"] = "check"
 	}
+	if op.Key == "4.1" {
+		if e := validateTemplateFields(result); e != nil {
+			return nil, e
+		}
+	}
 	return result, nil
+}
+
+// validateTemplateFields mirrors the registrar's documented limits for the
+// "create template" call. Sending a value the registrar rejects only surfaces as
+// errcode 30000 ("system parameter error"), which is useless to the customer, so
+// every limit is enforced here first with an actionable message.
+func validateTemplateFields(v map[string]string) error {
+	count := func(key string) int { return utf8.RuneCountInString(strings.TrimSpace(v[key])) }
+	require := func(key, label string, min, max int) error {
+		n := count(key)
+		if n < min || n > max {
+			return errors.New(label + "长度须为" + strconv.Itoa(min) + "至" + strconv.Itoa(max) + "个字符")
+		}
+		return nil
+	}
+	switch v["c_regtype"] {
+	case "I", "E":
+	default:
+		return errors.New("所有者类型无效")
+	}
+	if err := require("c_ln_m", "中文姓", 1, 16); err != nil {
+		return err
+	}
+	if err := require("c_fn_m", "中文名", 1, 16); err != nil {
+		return err
+	}
+	if err := require("c_st_m", "中文省份", 2, 10); err != nil {
+		return err
+	}
+	if err := require("c_ct_m", "中文城市", 1, 20); err != nil {
+		return err
+	}
+	if err := require("c_adr_m", "中文地址", 4, 64); err != nil {
+		return err
+	}
+	if n := count("c_pc"); n != 6 || !regexp.MustCompile(`^[0-9]{5,8}$`).MatchString(v["c_pc"]) {
+		return errors.New("邮编须为5至8位数字")
+	}
+	if err := require("c_ln", "英文姓", 1, 50); err != nil {
+		return err
+	}
+	if err := require("c_fn", "英文名", 1, 50); err != nil {
+		return err
+	}
+	if err := require("c_st", "英文省份", 2, 50); err != nil {
+		return err
+	}
+	if err := require("c_ct", "英文城市", 2, 50); err != nil {
+		return err
+	}
+	if err := require("c_adr", "英文地址", 9, 150); err != nil {
+		return err
+	}
+	if v["c_regtype"] == "E" {
+		if err := require("c_org_m", "中文单位名称", 2, 100); err != nil {
+			return err
+		}
+		if err := require("c_org", "英文单位名称", 4, 150); err != nil {
+			return err
+		}
+	}
+	for _, key := range []string{"c_ln", "c_fn", "c_st", "c_ct", "c_adr", "c_org"} {
+		value := strings.TrimSpace(v[key])
+		if value == "" {
+			continue
+		}
+		for _, r := range value {
+			if r < 0x20 || r > 0x7e {
+				return errors.New("英文信息只能使用英文字母、数字和常用符号，请改用拼音")
+			}
+		}
+	}
+	if n := count("c_idnum_gswl"); n < 5 || n > 100 {
+		return errors.New("证件号码长度须为5至100个字符")
+	}
+	switch v["c_ph_type"] {
+	case "0":
+		if count("c_ph") < 5 {
+			return errors.New("请填写手机号码")
+		}
+	case "1":
+		if count("c_ph_code") < 2 || count("c_ph_num") < 5 {
+			return errors.New("请填写座机区号与号码")
+		}
+	default:
+		return errors.New("联系电话类型无效")
+	}
+	return nil
 }

@@ -29,6 +29,9 @@ type ProviderResult = westapi.Response
 type ProviderFailure struct{ Code string }
 
 func (e *ProviderFailure) Error() string {
+	if e.Code == "30000" {
+		return "域名服务判定信息格式不符合要求（30000），请检查英文省/市/地址与单位名称的写法"
+	}
 	return "域名服务拒绝了请求，请核对填写的信息（" + e.Code + "）"
 }
 
