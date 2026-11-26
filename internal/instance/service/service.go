@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"sort"
 	"strconv"
@@ -756,7 +757,14 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 			if e := s.upgradeMutationAllowed(ctx, tx, host.ID); e != nil {
 				return e
 			}
-			if e := s.refundHostUnlocked(tx, host.ID); e != nil {
+			if powerOrConsoleAction(in.Action) {
+				// A pending renewal review or a marketplace listing does not change
+				// when the machine is powered on or rebooted, so it must not freeze
+				// power/console work. The explicit production lock still applies.
+				if e := productionlock.Check(tx, host.ID); e != nil {
+					return e
+				}
+			} else if e := s.refundHostUnlocked(tx, host.ID); e != nil {
 				return e
 			}
 			return execute()
@@ -765,9 +773,18 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 		err = execute()
 	}
 	if err != nil {
+		// Keep the operator-facing text specific for states we understand, and
+		// always record the underlying cause in the journal so a generic message
+		// never hides the real reason again.
+		log.Printf("INSTANCE_ACTION failed instance=%d action=%s err=%v", host.ID, in.Action, err)
 		message := "实例操作暂时不可用，请稍后重试"
-		if errors.Is(err, productionlock.ErrLocked) {
+		switch {
+		case errors.Is(err, productionlock.ErrLocked):
 			message = err.Error()
+		case errors.Is(err, ErrTradingLocked):
+			message = "实例存在未完结的续费、转让或挂牌记录，请先处理后再操作"
+		case errors.Is(err, ErrUnsupported):
+			message = "当前实例或供应商不支持该操作"
 		}
 		_ = s.repo.FinishEvent(ctx, event.ID, 3, nil, "", message)
 		return nil, errors.New(message)
@@ -783,6 +800,17 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 	_ = s.repo.FinishEvent(ctx, event.ID, 2, &toStatus, string(response), "")
 	_ = s.repo.UpdateFields(ctx, host.ID, map[string]any{"status": toStatus, "power_status": power})
 	return &ActionView{Status: power, Message: "操作已受理，正在同步实际状态"}, nil
+}
+
+// Power and console actions do not change ownership or money handling. They stay
+// available while a renewal review or a marketplace listing is pending, so an
+// unrelated finance review cannot freeze a machine the customer is using.
+func powerOrConsoleAction(action string) bool {
+	switch action {
+	case "start", "stop", "reboot", "hard_stop", "hard_reboot", "remote", "rescue", "exit_rescue":
+		return true
+	}
+	return false
 }
 
 func (s *Service) createRemoteSession(ctx context.Context, host *dom.Host, customerID int64) (*ActionView, error) {
