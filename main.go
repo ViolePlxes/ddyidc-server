@@ -669,6 +669,7 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 		panic("cdnsell configuration failed: " + err.Error())
 	}
 	cdnsellPaymentSvc := cdnsellSvc
+	adminread.RegisterProxyOrders(server, db.G, jwt, orderSvc)
 	groupbuySvc := groupbuy.NewService(db.G, orderSvc, notifyManager)
 	if err := groupbuySvc.EnsureSchema(context.Background()); err != nil {
 		panic("groupbuy schema initialization failed: " + err.Error())
