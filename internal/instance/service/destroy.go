@@ -102,7 +102,7 @@ func (s *Service) pendingRefundCoversHost(ctx context.Context, h instance.Host) 
 	var count int64
 	if err := s.db.WithContext(ctx).Table("payment.payment_refunds a").
 		Joins("JOIN payment.todo_refund_requests q ON q.application_id=a.id").
-		Where("a.status IN (0,1) AND q.source='order' AND q.object_id IN ?", orderIDs).
+		Where("a.status IN (0,1) AND ((q.source='instance' AND q.object_id=?) OR (q.source='order' AND q.object_id IN ?))", h.ID, orderIDs).
 		Count(&count).Error; err != nil {
 		return false, err
 	}
