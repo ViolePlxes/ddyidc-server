@@ -26,6 +26,11 @@ type DestroyView struct {
 	Refundable  string                 `json:"refundableAmount"`
 	Periods     []workflow.PeriodQuote `json:"periods"`
 	Requests    []DestroyRequest       `json:"requests"`
+	// PendingRefund reports an in-review refund application that covers this
+	// machine. The order refund flow is the destruction path in practice, so the
+	// console has to show the same "destroying" state for it even when the
+	// application was filed against the order instead of the instance.
+	PendingRefund bool `json:"pendingRefund"`
 }
 
 type DestroyEmailInput struct {
@@ -69,7 +74,39 @@ func (s *Service) DestroyQuote(ctx context.Context, customer, instanceID int64) 
 		return out, err
 	}
 	out.Requests = requests
+	pending, err := s.pendingRefundCoversHost(ctx, h)
+	if err != nil {
+		return out, err
+	}
+	out.PendingRefund = pending
 	return out, nil
+}
+
+// pendingRefundCoversHost reports an in-review refund on any order that funded
+// this machine (the purchase order and its renewal orders). The refund review is
+// what actually destroys the host, so this is the state the console reflects.
+func (s *Service) pendingRefundCoversHost(ctx context.Context, h instance.Host) (bool, error) {
+	orderIDs := []int64{}
+	if h.OrderID > 0 {
+		orderIDs = append(orderIDs, h.OrderID)
+	}
+	var renewalOrderIDs []int64
+	if err := s.db.WithContext(ctx).Table("instance.instance_renewals").
+		Where("instance_id=? AND order_id>0", h.ID).Pluck("order_id", &renewalOrderIDs).Error; err != nil {
+		return false, err
+	}
+	orderIDs = append(orderIDs, renewalOrderIDs...)
+	if len(orderIDs) == 0 {
+		return false, nil
+	}
+	var count int64
+	if err := s.db.WithContext(ctx).Table("payment.payment_refunds a").
+		Joins("JOIN payment.todo_refund_requests q ON q.application_id=a.id").
+		Where("a.status IN (0,1) AND q.source='order' AND q.object_id IN ?", orderIDs).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 // SubmitDestroy refuses before the refund workflow writes anything: the machine
