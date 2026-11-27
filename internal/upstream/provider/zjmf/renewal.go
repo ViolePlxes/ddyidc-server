@@ -150,7 +150,7 @@ func (p *Provider) PayRenewalInvoice(invoice string) error {
 		Message string `json:"msg"`
 	}
 	if decodeJSON(b, &payload) == nil && payload.Status != 1001 && insufficientUpstreamBalance(payload.Message) {
-		return fmt.Errorf("上游账户余额不足，无法支付续费账单")
+		return fmt.Errorf("账户余额不足，无法支付续费账单")
 	}
 	return requireUpstreamStatus(b, "renewal payment", 1001)
 }

@@ -230,7 +230,7 @@ func (s *Service) CheckIP(ctx context.Context, ipText string) (map[string]any, e
 		return nil, err
 	}
 	if accountID == 0 {
-		return nil, errors.New("暂无可用的金山云上游账号")
+		return nil, errors.New("暂无可用的服务账号")
 	}
 	_, account, err := s.accountSecret(ctx, accountID)
 	if err != nil {

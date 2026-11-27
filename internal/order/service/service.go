@@ -312,7 +312,7 @@ func periodBasePrice(product *rep.SellableProduct, spec *rep.PricingSpec, page *
 						originalMonthly = monthlyBase
 					}
 					if originalMonthly <= 0 || months <= 0 {
-						return 0, 0, errors.New("上游原价未确认，暂不能下单")
+						return 0, 0, errors.New("商品价格尚未确认，暂不能下单")
 					}
 					return int64(originalMonthly*float64(months)*100 + 0.5), int64(setupFee*100 + 0.5), nil
 				}
@@ -779,7 +779,7 @@ func (s *Service) provisionSingle(ctx context.Context, customerID, orderID int64
 		_ = s.repo.Transaction(ctx, func(tx *gorm.DB) error {
 			return tx.WithContext(ctx).Table("order.order_items").Where("id = ?", item.ID).Update("delivery_status", 3).Error
 		})
-		return fmt.Errorf("支付成功但上游开通失败: %w", err)
+		return fmt.Errorf("支付成功但开通失败: %w", err)
 	}
 	if result.HostID == "" {
 		return errors.New("采购已返回订单但实例关联尚未确认，需核对远端订单")

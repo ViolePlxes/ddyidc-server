@@ -45,7 +45,7 @@ func parseRenewalInvoiceID(id string) (hostID int64, cycle string, duration int6
 // customer price is the vendor list price; the agent cost stays internal.
 func (p *Provider) RenewalQuotes(hostID int64) ([]contracts.RenewalQuote, error) {
 	if hostID <= 0 {
-		return nil, errors.New("上游实例编号无效")
+		return nil, errors.New("实例编号无效")
 	}
 	ctx, cancel := p.withTimeout()
 	defer cancel()

@@ -25,14 +25,14 @@ func sameSupplier(a, b *int64) bool {
 // duplicate mappings. This creates only a hidden, non-saleable local reference.
 func resolveEditedProduct(tx *gorm.DB, host dom.Host, detail *contracts.UpstreamProductDetail) (*product.Product, error) {
 	if host.UpstreamProviderID == nil || detail == nil || detail.ID <= 0 || strings.TrimSpace(detail.Name) == "" {
-		return nil, errors.New("上游商品信息不完整，未修改绑定")
+		return nil, errors.New("商品信息不完整，未修改绑定")
 	}
 	var mappings []model.UpstreamProduct
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("supplier_id=? AND upstream_product_id=?", *host.UpstreamProviderID, detail.ID).Limit(2).Find(&mappings).Error; err != nil {
 		return nil, err
 	}
 	if len(mappings) > 1 {
-		return nil, errors.New("该上游商品存在多个本地关联，请先修正对接关系")
+		return nil, errors.New("该商品存在多个本地关联，请先修正对接关系")
 	}
 	if len(mappings) == 1 {
 		id, _ := strconv.ParseInt(mappings[0].ProductID, 10, 64)
@@ -63,7 +63,7 @@ func resolveEditedProduct(tx *gorm.DB, host dom.Host, detail *contracts.Upstream
 		}
 	}
 	if strings.TrimSpace(detail.Type) == "" {
-		return nil, errors.New("上游商品未返回服务类型，未修改绑定")
+		return nil, errors.New("未能确认商品服务类型，未修改绑定")
 	}
 	var group product.ProductGroup
 	groupName := fmt.Sprintf("实例专用商品-%d", *host.UpstreamProviderID)

@@ -18,7 +18,7 @@ import (
 func (p *Provider) PayInvoice(invoice string) error {
 	invoice = strings.TrimSpace(invoice)
 	if invoice == "" {
-		return errors.New("上游账单 ID 为空")
+		return errors.New("账单编号为空")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

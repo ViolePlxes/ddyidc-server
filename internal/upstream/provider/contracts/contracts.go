@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var ErrProductUnavailable = errors.New("上游商品已下架或不可代理")
+var ErrProductUnavailable = errors.New("该商品已下架或暂不可售")
 
 type Supplier struct {
 	ID, Name, Type, URL, Username, Token, Secret string

@@ -82,7 +82,7 @@ func (s *Service) Edit(ctx context.Context, customerID, id int64, in EditInput) 
 	if in.UpstreamInstanceID != nil {
 		target, e := strconv.ParseInt(*in.UpstreamInstanceID, 10, 64)
 		if e != nil || target <= 0 {
-			return errors.New("上游实例 ID 必须为正整数")
+			return errors.New("实例编号必须为正整数")
 		}
 		// An administrator can repair an empty/stale old binding. Resolve by
 		// the fixed supplier, never by the old instance or product identity.
@@ -122,7 +122,7 @@ func (s *Service) Edit(ctx context.Context, customerID, id int64, in EditInput) 
 		}
 		productID, err := strconv.Atoi(detail.ProductID)
 		if err != nil || productID <= 0 {
-			return errors.New("上游未返回有效商品身份，未修改绑定")
+			return errors.New("未能确认实例所属商品，未修改绑定")
 		}
 		// Reuse the exact scoped provider/account and its 25-second budget.
 		resolved, ok := p.(contracts.Provider)

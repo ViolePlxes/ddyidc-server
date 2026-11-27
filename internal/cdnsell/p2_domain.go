@@ -89,7 +89,7 @@ func (s *Service) CreateDomain(ctx context.Context, userID int64, input DomainIn
 		return nil, err
 	}
 	if accountID == 0 {
-		return nil, errors.New("暂无可用的金山云上游账号")
+		return nil, errors.New("暂无可用的服务账号")
 	}
 	record := &DomainRecord{ID: snowflake.GenID(), UserID: userID, AccountID: accountID, Domain: input.Domain, BusinessType: input.BusinessType, AccelerateRegion: input.AccelerateRegion, OriginType: input.OriginType, OriginHost: input.OriginHost, OriginProtocol: input.OriginProtocol, OwnershipStatus: "unverified", OwnershipMethod: "dns", UpstreamStatus: "not_created", Enabled: true, CreatedAt: s.now(), UpdatedAt: s.now()}
 	if err := s.db.WithContext(ctx).Table(domainsTable).Create(record).Error; err != nil {
@@ -358,7 +358,7 @@ func (s *Service) SetDomainState(ctx context.Context, userID, domainID int64, en
 		return nil, err
 	}
 	if domain.ServiceNo == "" || domain.UpstreamStatus != "active" {
-		return nil, errors.New("域名尚未完成上游接入")
+		return nil, errors.New("域名尚未完成接入")
 	}
 	kind := "domain_disable"
 	if enabled {
@@ -376,7 +376,7 @@ func (s *Service) SyncDomain(ctx context.Context, userID, domainID int64, admin 
 		return nil, ErrForbidden
 	}
 	if domain.ServiceNo == "" {
-		return nil, errors.New("域名尚未完成上游接入")
+		return nil, errors.New("域名尚未完成接入")
 	}
 	return s.enqueueDomainTask(ctx, "domain_sync", domainID)
 }

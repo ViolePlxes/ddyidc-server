@@ -182,11 +182,11 @@ func (s *Service) verifyRenewalPayment(ctx context.Context, customer, orderID in
 	if prep, ok := provider.(contracts.RenewalInvoicePreparer); ok && r.InvoiceID == "" {
 		invoice, costText, e := prep.PrepareRenewalInvoice(parseHostID(h.UpstreamInstanceID), r.Cycle, r.Duration)
 		if e != nil {
-			return ctx, errors.New("上游续费账单创建失败，请稍后重试或联系客服")
+			return ctx, errors.New("续费账单创建失败，请稍后重试或联系客服")
 		}
 		cost, e := billing.ParseMoney(costText)
 		if e != nil || cost <= 0 || cost > r.Cost {
-			return ctx, errors.New("上游续费金额与报价不一致，已停止付款")
+			return ctx, errors.New("续费金额与报价不一致，已停止付款")
 		}
 		// Never lose a supplier invoice that already exists: persist it from
 		// either payable state and refuse to continue if the row moved on.
@@ -195,7 +195,7 @@ func (s *Service) verifyRenewalPayment(ctx context.Context, customer, orderID in
 			return ctx, persisted.Error
 		}
 		if persisted.RowsAffected != 1 {
-			return ctx, errors.New("续费状态已变化，上游账单待核对，请刷新后重试")
+			return ctx, errors.New("续费状态已变化，账单待核对，请刷新后重试")
 		}
 	}
 	return renewalquote.WithProof(ctx, evidence.ID), nil

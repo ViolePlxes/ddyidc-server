@@ -141,7 +141,7 @@ func Finish(ctx context.Context, database *gorm.DB, task *Task, runErr error) er
 	var safe interface{ SafeToRetry() bool }
 	exhausted := false
 	if runErr != nil && strings.HasPrefix(task.TaskKey, "delivery-unit:") && errors.As(runErr, &safe) && safe.SafeToRetry() {
-		changes["status"], changes["safe_error"] = "failed", "采购重试已耗尽，上游未收到请求，请人工核对后重试"
+		changes["status"], changes["safe_error"] = "failed", "采购重试已耗尽，服务端未收到请求，请人工核对后重试"
 		if task.Attempt < 4 {
 			delay := []int{30, 120, 300}[max(0, task.Attempt-1)]
 			changes["status"], changes["safe_error"] = "pending", "采购暂时不可用，尚未提交开通，等待重试"
@@ -151,7 +151,7 @@ func Finish(ctx context.Context, database *gorm.DB, task *Task, runErr error) er
 			// failed (nothing reached the supplier), so it must not masquerade as
 			// "unknown"; the ledger records that a human has to act.
 			changes["status"] = "failed"
-			changes["safe_error"] = "采购重试已耗尽，上游未收到请求，需人工核对后重新执行"
+			changes["safe_error"] = "采购重试已耗尽，服务端未收到请求，需人工核对后重新执行"
 			exhausted = true
 		}
 	}

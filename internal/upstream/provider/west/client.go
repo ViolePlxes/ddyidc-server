@@ -105,7 +105,7 @@ var failureMessages = map[string]string{
 	"50008": "西部数码拒绝了请求：CPU 规格无效",
 	// 500 is also what a brand-new machine answers while its initialization task
 	// is still running ("请等待正在执行的其他任务完成"), observed on the trial box.
-	"500": "西部数码拒绝了请求（500）：上游可能仍有任务在执行或当前账号无权限，请稍后重试",
+	"500": "服务接口拒绝了请求（500）：可能仍有任务在执行或当前权限不足，请稍后重试",
 }
 
 // translate keeps upstream codes but never forwards upstream free text.
@@ -119,7 +119,7 @@ func translate(err error) error {
 		if message, ok := failureMessages[failure.Code]; ok {
 			return errors.New(message)
 		}
-		return errors.New("西部数码接口拒绝了请求（" + failure.Code + "），请核对配置或联系上游")
+		return errors.New("服务接口拒绝了请求（" + failure.Code + "），请核对配置或联系客服")
 	case errors.As(err, &status):
 		// Some rooms answer with an HTML error page for accounts that cannot sell
 		// them; that is not a network failure.

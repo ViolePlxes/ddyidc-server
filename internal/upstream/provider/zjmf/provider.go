@@ -1761,7 +1761,7 @@ func (p *Provider) ExecuteInstanceAction(hostID int64, input contracts.InstanceA
 	}
 	message := firstJSONValue(body, "msg", "message")
 	if message == "" {
-		message = "上游已接受实例操作"
+		message = "操作已受理"
 	}
 	return &contracts.InstanceActionResult{
 		Status:         normalizePowerStatus(firstMapString(data, "status", "power_status")),
@@ -1854,7 +1854,7 @@ func (p *Provider) GetInstanceMonitor(hostID int64, start, end time.Time) (*cont
 	result.Available = len(result.CPU)+len(result.Memory)+len(result.DiskIO)+len(result.NetworkIn)+len(result.NetworkOut) > 0
 	if !result.Available {
 		if failed == 4 {
-			result.Message = "上游未开放监控接口"
+			result.Message = "当前实例暂不支持监控"
 		} else {
 			result.Message = "暂无监控数据"
 		}

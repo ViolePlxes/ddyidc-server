@@ -118,7 +118,7 @@ func (p *Provider) QuoteUpgrade(id int64, pid, cycle string) (contracts.UpgradeQ
 	cost, e1 := billing.ParseMoney(agent.Cost)
 	original, e2 := billing.ParseMoney(standard.OriginalAmount)
 	if e1 != nil || e2 != nil || original < cost {
-		return contracts.UpgradeQuote{}, fmt.Errorf("上游升级原价未确认")
+		return contracts.UpgradeQuote{}, fmt.Errorf("升级价格尚未确认")
 	}
 	agent.OriginalAmount = standard.OriginalAmount
 	return agent, nil

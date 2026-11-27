@@ -94,7 +94,7 @@ func formatMemory(raw string) string {
 
 func (p *Provider) GetInstanceDetail(hostID int64) (*contracts.InstanceDetail, error) {
 	if hostID <= 0 {
-		return nil, errors.New("上游实例编号无效")
+		return nil, errors.New("实例编号无效")
 	}
 	ctx, cancel := p.withTimeout()
 	defer cancel()
@@ -162,7 +162,7 @@ func (p *Provider) GetInstanceDetail(hostID int64) (*contracts.InstanceDetail, e
 
 func (p *Provider) GetInstanceStatus(hostID int64) (string, error) {
 	if hostID <= 0 {
-		return "", errors.New("上游实例编号无效")
+		return "", errors.New("实例编号无效")
 	}
 	ctx, cancel := p.withTimeout()
 	defer cancel()
@@ -183,7 +183,7 @@ func (p *Provider) GetInstanceStatus(hostID int64) (string, error) {
 
 func (p *Provider) ExecuteInstanceAction(hostID int64, input contracts.InstanceActionInput) (*contracts.InstanceActionResult, error) {
 	if hostID <= 0 {
-		return nil, errors.New("上游实例编号无效")
+		return nil, errors.New("实例编号无效")
 	}
 	ctx, cancel := p.withTimeout()
 	defer cancel()
@@ -246,7 +246,7 @@ func (p *Provider) osValue(ctx context.Context, imageID string) (string, error) 
 
 func (p *Provider) GetInstanceMonitor(hostID int64, start, end time.Time) (*contracts.InstanceMonitor, error) {
 	if hostID <= 0 {
-		return nil, errors.New("上游实例编号无效")
+		return nil, errors.New("实例编号无效")
 	}
 	ctx, cancel := p.withTimeout()
 	defer cancel()
@@ -260,7 +260,7 @@ func (p *Provider) GetInstanceMonitor(hostID int64, start, end time.Time) (*cont
 	}
 	hour := charts.Hour
 	if len(hour.CPU) == 0 && len(hour.NetIn) == 0 {
-		return &contracts.InstanceMonitor{Available: false, Message: "上游暂无可用的性能数据"}, nil
+		return &contracts.InstanceMonitor{Available: false, Message: "暂无性能数据"}, nil
 	}
 	span := end.Sub(start)
 	if span <= 0 {

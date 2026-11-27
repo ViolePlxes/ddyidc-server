@@ -936,7 +936,7 @@ func (s *Service) owned(ctx context.Context, customerID, instanceID int64) (*dom
 
 func (s *Service) provider(host *dom.Host) (contracts.InstanceProvider, string) {
 	if s.providers == nil || host.UpstreamProviderID == nil || strings.TrimSpace(host.UpstreamInstanceID) == "" {
-		return nil, "该实例没有可用的上游操作通道"
+		return nil, "该实例暂时无法执行该操作"
 	}
 	resolved, err := s.providers.ProviderFor(strconv.FormatInt(*host.UpstreamProviderID, 10))
 	if err != nil {

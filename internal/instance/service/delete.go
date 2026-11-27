@@ -52,7 +52,7 @@ func (s *Service) Delete(ctx context.Context, customerID, id int64, ip string, i
 		return ErrTradingLocked
 	}
 	if h.UpstreamInstanceID != "" && (!in.Force || strings.TrimSpace(in.Confirm) != h.InstanceNo) {
-		return errors.New("该实例仍绑定上游主机，需勾选强制删除并输入实例编号确认")
+		return errors.New("该实例仍绑定远端主机，需勾选强制删除并输入实例编号确认")
 	}
 	before, _ := json.Marshal(map[string]any{
 		"instanceNo": h.InstanceNo, "status": h.Status,

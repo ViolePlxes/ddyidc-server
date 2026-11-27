@@ -37,7 +37,7 @@ func (s *Service) Import(ctx context.Context, customerID int64, in ImportInput) 
 	}
 	hostID, e := strconv.ParseInt(in.UpstreamInstanceID, 10, 64)
 	if e != nil || hostID <= 0 {
-		return nil, errors.New("请输入有效上游实例 ID，不是商品 ID")
+		return nil, errors.New("请输入有效的实例编号（不是商品 ID）")
 	}
 	r, ok := s.repo.(repo.ImportRepository)
 	if !ok {
@@ -69,13 +69,13 @@ func (s *Service) Import(ctx context.Context, customerID int64, in ImportInput) 
 	}
 	detail, e := upstream.GetInstanceDetail(hostID)
 	if e != nil {
-		return nil, fmt.Errorf("拉取上游实例失败：%w", e)
+		return nil, fmt.Errorf("读取实例信息失败：%w", e)
 	}
 	if detail == nil || detail.ID != strconv.FormatInt(hostID, 10) {
-		return nil, errors.New("上游未返回匹配的实例身份，未保存")
+		return nil, errors.New("实例信息校验未通过，未保存")
 	}
 	if detail.ProductID != strconv.FormatInt(product.UpstreamProductID, 10) {
-		return nil, errors.New("上游实例所属商品与所选产品不一致，未保存")
+		return nil, errors.New("实例所属商品与所选产品不一致，未保存")
 	}
 	snapshot := snapshotFromUpstream(detail)
 	// The imported machine has no purchase order, so the renewal price cannot

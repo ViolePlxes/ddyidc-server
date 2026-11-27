@@ -34,7 +34,7 @@ func (e *ProcurementFailure) Error() string {
 	}
 	message := ""
 	if safe.SupplierMessage != "" {
-		message = "：上游返回 " + safe.SupplierMessage
+		message = "：服务返回 " + safe.SupplierMessage
 	}
 	return fmt.Sprintf("采购失败 [stage=%s code=%s http=%d supplier=%d%s]%s，需人工核对，禁止重复下单", safe.Stage, safe.Code, safe.HTTPStatus, safe.SupplierStatus, transport, message)
 }

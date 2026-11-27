@@ -266,7 +266,7 @@ func (s *Service) SaveDomainConfig(ctx context.Context, userID, domainID int64, 
 		return nil, errors.New("域名所有权验证通过后才能下发配置")
 	}
 	if domain.ServiceNo == "" {
-		return nil, errors.New("域名尚未完成上游接入")
+		return nil, errors.New("域名尚未完成接入")
 	}
 	if err = validateConfig(module, config); err != nil {
 		return nil, err
