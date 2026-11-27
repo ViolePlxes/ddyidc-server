@@ -35,7 +35,7 @@ func TestProcurementFailureKeepsCategoryWithoutRawSecret(t *testing.T) {
 
 func TestSupplierMessageSurvivesOnlyWhenProvablySafe(t *testing.T) {
 	kept := ClassifyProcurementFailure("payment", errors.New("Insufffcient balance 余额不足"))
-	if kept.SupplierMessage != "Insufffcient balance 余额不足" || !strings.Contains(kept.Error(), "上游返回 Insufffcient balance 余额不足") {
+	if kept.SupplierMessage != "Insufffcient balance 余额不足" || !strings.Contains(kept.Error(), "服务返回 Insufffcient balance 余额不足") {
 		t.Fatalf("safe supplier text dropped: %#v", kept)
 	}
 	for name, cause := range map[string]error{
@@ -49,7 +49,7 @@ func TestSupplierMessageSurvivesOnlyWhenProvablySafe(t *testing.T) {
 		if failure.SupplierMessage != "" {
 			t.Fatalf("%s leaked supplier text: %q", name, failure.SupplierMessage)
 		}
-		if strings.Contains(failure.Error(), "上游返回") {
+		if strings.Contains(failure.Error(), "服务返回") {
 			t.Fatalf("%s leaked into the persisted text: %v", name, failure)
 		}
 	}
