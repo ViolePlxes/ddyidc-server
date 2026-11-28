@@ -33,6 +33,16 @@ var (
 	ErrTradingLocked = errors.New("实例正在交易市场挂牌或锁定，暂不能执行操作")
 )
 
+// tradingLockError carries the concrete reason while still matching ErrTradingLocked,
+// so callers keep using errors.Is and the customer sees which record blocks the action.
+type tradingLockError struct{ message string }
+
+func (e tradingLockError) Error() string { return e.message }
+
+func (e tradingLockError) Unwrap() error { return ErrTradingLocked }
+
+func tradingLock(message string) error { return tradingLockError{message} }
+
 type ProviderResolver interface {
 	ProviderFor(string) (provider.UpstreamProvider, error)
 	GetOrderPageByLocalProduct(string) (*contracts.OrderPage, error)
@@ -656,15 +666,22 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 	if host.Status == 6 {
 		return nil, ErrUnsupported
 	}
-	locked, err := s.repo.IsMarketplaceLocked(ctx, instanceID)
-	if err != nil {
-		return nil, err
-	}
-	if locked {
-		return nil, ErrTradingLocked
-	}
-	if err := s.refundMutationAllowed(ctx, s.db, instanceID); err != nil {
-		return nil, err
+	// Finance-system integrations keep the vendor's own rule: a pending renewal,
+	// listing or transfer never blocks an operational action. Only the explicit
+	// production lock does, so the gate below is skipped for those suppliers and
+	// every other supplier keeps the platform locks unchanged.
+	financeAligned := s.financeAlignedHost(ctx, host)
+	if !financeAligned {
+		locked, err := s.repo.IsMarketplaceLocked(ctx, instanceID)
+		if err != nil {
+			return nil, err
+		}
+		if locked {
+			return nil, tradingLock("该实例正在交易市场挂牌，需先下架后再操作")
+		}
+		if err := s.refundMutationAllowed(ctx, s.db, instanceID); err != nil {
+			return nil, err
+		}
 	}
 	in.Action = strings.TrimSpace(strings.ToLower(in.Action))
 	if in.Action == "destroy" {
@@ -751,13 +768,15 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 			if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND customer_id=? AND ownership_version=? AND upstream_instance_id=? AND upstream_provider_id=? AND status<>6", host.ID, customerID, host.OwnershipVersion, host.UpstreamInstanceID, host.UpstreamProviderID).Take(&current).Error; e != nil {
 				return ErrForbidden
 			}
-			if e := s.refundMutationAllowed(ctx, tx, host.ID); e != nil {
-				return e
+			if !financeAligned {
+				if e := s.refundMutationAllowed(ctx, tx, host.ID); e != nil {
+					return e
+				}
 			}
 			if e := s.upgradeMutationAllowed(ctx, tx, host.ID); e != nil {
 				return e
 			}
-			if powerOrConsoleAction(in.Action) {
+			if powerOrConsoleAction(in.Action) || financeAligned {
 				// A pending renewal review or a marketplace listing does not change
 				// when the machine is powered on or rebooted, so it must not freeze
 				// power/console work. The explicit production lock still applies.
@@ -782,7 +801,9 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 		case errors.Is(err, productionlock.ErrLocked):
 			message = err.Error()
 		case errors.Is(err, ErrTradingLocked):
-			message = "实例存在未完结的续费、转让或挂牌记录，请先处理后再操作"
+			// The specific cause (renewal review / listing / transfer) is carried by
+			// the error, so surface it instead of one catch-all sentence.
+			message = err.Error()
 		case errors.Is(err, ErrUnsupported):
 			message = "当前实例或供应商不支持该操作"
 		}
@@ -811,6 +832,23 @@ func powerOrConsoleAction(action string) bool {
 		return true
 	}
 	return false
+}
+
+// financeAlignedHost reports whether the instance is sold through a finance-system
+// integration. The vendor's own controllers only check that the product exists and
+// then call the upstream, so customer operations there never fail because of a
+// pending renewal or listing; this keeps the same behaviour without changing the
+// platform rules for every other supplier.
+func (s *Service) financeAlignedHost(ctx context.Context, h *dom.Host) bool {
+	if s.db == nil || h.UpstreamProviderID == nil || *h.UpstreamProviderID <= 0 {
+		return false
+	}
+	var supplierType string
+	if err := s.db.WithContext(ctx).Table("common.suppliers").Select("type").Where("id=?", *h.UpstreamProviderID).Limit(1).Scan(&supplierType).Error; err != nil {
+		// Fail closed: an unknown supplier keeps the platform locks.
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(supplierType), "finance")
 }
 
 func (s *Service) createRemoteSession(ctx context.Context, host *dom.Host, customerID int64) (*ActionView, error) {

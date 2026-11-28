@@ -243,21 +243,21 @@ func (s *Service) MachineRefundAction(ctx context.Context, id int64, actor workf
 	}
 	return out, err
 }
-func (s *Service) refundHostUnlocked(tx *gorm.DB, id int64) error {
-	if err := productionlock.Check(tx, id); err != nil {
+func (s *Service) refundHostUnlocked(tx *gorm.DB, id int64) error {	if err := productionlock.Check(tx, id); err != nil {
 		return err
 	}
 	var n int64
-	for _, q := range []struct{ table, where string }{
-		{"instance.instance_renewals", "instance_id=? AND state NOT IN ('completed','cancelled')"},
-		{"system.marketplace_listings", "product_id=? AND status IN ('pending','on_sale','locked')"},
-		{"system.push_transfers", "instance_id=? AND status='pending'"},
+	for _, q := range []struct{ table, where, message string }{
+		{"instance.instance_renewals", "instance_id=? AND state NOT IN ('completed','cancelled')", "该实例有一笔续费正在核对，暂不能执行该操作，请联系客服"},
+		{"system.marketplace_listings", "product_id=? AND status IN ('pending','on_sale','locked')", "该实例正在交易市场挂牌，需先下架后再操作"},
+		{"system.push_transfers", "instance_id=? AND status='pending'", "该实例正在转让处理中，暂不能执行该操作"},
 	} {
 		if e := tx.Table(q.table).Where(q.where, id).Count(&n).Error; e != nil {
 			return e
 		}
 		if n > 0 {
-			return ErrTradingLocked
+			// Specific cause first, sentinel still wrapped so callers keep working.
+			return tradingLock(q.message)
 		}
 	}
 	return nil
