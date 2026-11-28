@@ -49,11 +49,16 @@ func lockInstanceSource(tx *gorm.DB, r Request) error {
 
 // orderRefundCeiling reports whether settling this application would push the
 // refunded total for one order past what the customer actually paid.
+//
+// Only approvals count (status 1 review-approved, 2 credited). Pending requests
+// (0) are excluded on purpose: a sibling machine's pending request must not
+// block the correct settlement of this one, because the order row is locked for
+// the whole review and the earlier approval is already visible here.
 func orderRefundCeiling(tx *gorm.DB, orderID, applicationID int64, paid int64) (bool, error) {
 	var committed string
 	if err := tx.Table("payment.payment_refunds").
 		Select("COALESCE(SUM(refund_amount),0)").
-		Where("order_id=? AND status IN (0,1,2) AND id<>?", orderID, applicationID).
+		Where("order_id=? AND status IN (1,2) AND id<>?", orderID, applicationID).
 		Scan(&committed).Error; err != nil {
 		return false, err
 	}
