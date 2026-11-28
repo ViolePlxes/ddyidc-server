@@ -212,12 +212,15 @@ func review(ctx context.Context, db *gorm.DB, id int64, actor Actor, in ReviewIn
 			// The policy is selected from a persisted, matched completing intent,
 			// never from a browser-controlled bypass flag. Ordinary order review
 			// is also an authenticated manual balance refund.
-			manualOrder := req.Source == "order" && (!machine || intent.Action == "direct_balance")
-			if manualOrder {
+			// A human decision (order-level review, or a machine refund paid directly
+			// into the balance) is never blocked by the order ceiling: the amount is
+			// chosen and audited, and the invoice settlement still caps the total.
+			manualDecision := req.Source == "order" || (machine && intent.Action == "direct_balance")
+			if req.Source == "order" {
 				if err := verifyOrderEntitlementPolicy(tx, req, snapshot, true); err != nil {
 					return err
 				}
-			} else if err := verifyEntitlement(tx, req, snapshot); err != nil {
+			} else if err := verifyEntitlement(tx, req, snapshot, manualDecision); err != nil {
 				return err
 			}
 			body, err := json.Marshal(calc)
@@ -328,12 +331,12 @@ func canReject(tx *gorm.DB, r Request) error {
 	}
 	return nil
 }
-func verifyEntitlement(tx *gorm.DB, r Request, s Snapshot) error {
+func verifyEntitlement(tx *gorm.DB, r Request, s Snapshot, manualDecision bool) error {
 	switch r.Source {
 	case "order":
 		return verifyOrderEntitlement(tx, r, s)
 	case "instance":
-		return verifyInstanceEntitlement(tx, r, s)
+		return verifyInstanceEntitlement(tx, r, s, manualDecision)
 	case "groupbuy":
 		var count int64
 		if err := tx.Table("system.groupbuy_records").Where("id=? AND client_id=? AND status=1 AND pay_amount=? AND order_id IS NULL AND host_id IS NULL", r.ObjectID, r.CustomerID, int64(s.Paid)).Count(&count).Error; err != nil {

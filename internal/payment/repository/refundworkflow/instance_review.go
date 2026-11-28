@@ -97,7 +97,12 @@ func refundableInstanceState(status uint8) bool {
 
 // verifyInstanceEntitlement refuses to refund a machine that is still being
 // provisioned, already destroyed, or has another refund in flight.
-func verifyInstanceEntitlement(tx *gorm.DB, r Request, _ Snapshot) error {
+//
+// manualDecision marks a refund whose amount an administrator deliberately chose
+// (direct balance credit). A human decision is never blocked by the order ceiling:
+// the invoice settlement still refuses to move more money than the order received,
+// and the operator is the one accountable for the amount.
+func verifyInstanceEntitlement(tx *gorm.DB, r Request, _ Snapshot, manualDecision bool) error {
 	var h instance.Host
 	if err := tx.Where("id=? AND customer_id=?", r.ObjectID, r.CustomerID).Take(&h).Error; err != nil {
 		return ErrEntitlement
@@ -136,7 +141,12 @@ func verifyInstanceEntitlement(tx *gorm.DB, r Request, _ Snapshot) error {
 		}
 		// One machine is one machine: this machine's share plus every other in-flight
 		// or completed refund on the same order may never exceed what was paid, so two
-		// machines on one line cannot each refund the whole line.
+		// machines on one line cannot each refund the whole line. An administrator who
+		// chose the amount by hand is not stopped here; the invoice settlement below
+		// still caps the total at what the order actually received.
+		if manualDecision {
+			continue
+		}
 		ceiling, err := orderRefundCeiling(tx, allocation.OrderID, r.ApplicationID, row.PayAmount)
 		if err != nil {
 			return err
