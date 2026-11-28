@@ -671,7 +671,14 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 	// production lock does, so the gate below is skipped for those suppliers and
 	// every other supplier keeps the platform locks unchanged.
 	financeAligned := s.financeAlignedHost(ctx, host)
-	if !financeAligned {
+	if financeAligned {
+		// The production lock is the only freeze those suppliers keep, and it must be
+		// reported before any capability probe so a locked machine never answers with
+		// "unsupported" for an action it actually supports.
+		if err := productionlock.Check(s.db, instanceID); err != nil {
+			return nil, err
+		}
+	} else {
 		locked, err := s.repo.IsMarketplaceLocked(ctx, instanceID)
 		if err != nil {
 			return nil, err
