@@ -212,11 +212,12 @@ func review(ctx context.Context, db *gorm.DB, id int64, actor Actor, in ReviewIn
 			// The policy is selected from a persisted, matched completing intent,
 			// never from a browser-controlled bypass flag. Ordinary order review
 			// is also an authenticated manual balance refund.
-			// A human decision (order-level review, or a machine refund paid directly
-			// into the balance) is never blocked by the order ceiling: the amount is
-			// chosen and audited, and the invoice settlement still caps the total.
-			manualDecision := req.Source == "order" || (machine && intent.Action == "direct_balance")
-			if req.Source == "order" {
+			// A machine refund that pays straight into the balance is a human decision,
+			// so the order ceiling must not block it. Order-level reviews keep their own
+			// policy, including the unresolved-service-evidence guard.
+			manualDecision := machine && intent.Action == "direct_balance"
+			manualOrder := req.Source == "order" && (!machine || intent.Action == "direct_balance")
+			if manualOrder {
 				if err := verifyOrderEntitlementPolicy(tx, req, snapshot, true); err != nil {
 					return err
 				}
