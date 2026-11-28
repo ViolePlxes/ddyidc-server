@@ -171,9 +171,15 @@ func machineSnapshot(tx *gorm.DB, h instance.Host) (MachineSnapshot, error) {
 	if item.Subtotal <= 0 || o.TotalAmount <= 0 || o.PayAmount <= 0 || o.SetupFee < 0 || o.SetupFee > o.TotalAmount {
 		return out, ErrCalculation
 	}
-	paid := proportion(balance.Money(o.PayAmount), balance.Money(item.Subtotal), balance.Money(o.TotalAmount))
+	// One machine is one machine: a line that sold qty=2 holds two machines, so the
+	// refund basis is this machine's share of the line, not the whole line total.
+	units := item.Qty
+	if units == 0 {
+		units = 1
+	}
+	paid := perUnit(proportion(balance.Money(o.PayAmount), balance.Money(item.Subtotal), balance.Money(o.TotalAmount)), int64(units))
 	out.Paid = paid
-	out.MinimumSetup = proportion(balance.Money(o.PayAmount), balance.Money(o.SetupFee), balance.Money(o.TotalAmount))
+	out.MinimumSetup = perUnit(proportion(balance.Money(o.PayAmount), balance.Money(o.SetupFee), balance.Money(o.TotalAmount)), int64(units))
 
 	purchase := Period{BillingDays: originalBillingDays(item), BillingCycle: originalBillingCycle(item), InstanceID: h.ID, OwnershipVersion: h.OwnershipVersion, Paid: paid,
 		Start: h.ActivatedAt, EntitlementStart: h.ActivatedAt, EntitlementEnd: h.ExpiresAt}

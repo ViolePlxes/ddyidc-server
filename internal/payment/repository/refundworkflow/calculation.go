@@ -12,6 +12,17 @@ func proportion(amount, weight, total balance.Money) balance.Money {
 	return balance.Money(n.Quo(n, big.NewInt(int64(total))).Int64())
 }
 
+// perUnit splits a line total across the machines the line delivered. A machine
+// refund must never be computed from the whole line: two machines on one line
+// would otherwise each claim the full amount.
+func perUnit(amount balance.Money, units int64) balance.Money {
+	if units <= 1 {
+		return amount
+	}
+	// Round down is the safe direction for a refund basis.
+	return balance.Money(int64(amount) / units)
+}
+
 func Calculate(snapshot Snapshot, applied time.Time, fees Fees) (Calculation, error) {
 	out := Calculation{Policy: "IDC_DAILY_BALANCE_V1", AppliedAt: applied, Paid: snapshot.Paid, Fees: fees, Periods: []PeriodQuote{}}
 	if snapshot.Paid <= 0 || applied.IsZero() || len(snapshot.Periods) == 0 || len(snapshot.Warnings) > 0 || strings.TrimSpace(fees.Evidence) == "" || len([]rune(fees.Evidence)) > 400 {

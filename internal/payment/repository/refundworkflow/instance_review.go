@@ -47,8 +47,38 @@ func lockInstanceSource(tx *gorm.DB, r Request) error {
 	return nil
 }
 
-// refundableInstanceState reports whether a machine in this state may still be
-// refunded. Provisioning (1), provisioning in flight (2) and abnormal (5) are
+// orderRefundCeiling reports whether settling this application would push the
+// refunded total for one order past what the customer actually paid.
+func orderRefundCeiling(tx *gorm.DB, orderID, applicationID int64, paid int64) (bool, error) {
+	var committed string
+	if err := tx.Table("payment.payment_refunds").
+		Select("COALESCE(SUM(refund_amount),0)").
+		Where("order_id=? AND status IN (0,1,2) AND id<>?", orderID, applicationID).
+		Scan(&committed).Error; err != nil {
+		return false, err
+	}
+	var mine string
+	if err := tx.Table("payment.payment_refunds").Select("refund_amount").
+		Where("id=?", applicationID).Scan(&mine).Error; err != nil {
+		return false, err
+	}
+	return sumExceeds(committed, mine, balance.Money(paid)), nil
+}
+
+// sumExceeds compares money strings against a ceiling without floating point.
+func sumExceeds(first, second string, ceiling balance.Money) bool {
+	a, err := balance.ParseMoney(first)
+	if err != nil {
+		return true
+	}
+	b, err := balance.ParseMoney(second)
+	if err != nil {
+		return true
+	}
+	return a+b > ceiling
+}
+
+// refundableInstanceState reports whether a machine in this state may still be// refunded. Provisioning (1), provisioning in flight (2) and abnormal (5) are
 // refused; running (3), stopped (4) and already deleted (6) are allowed, because
 // a machine that no longer exists is exactly what the customer is refunded for.
 func refundableInstanceState(status uint8) bool {
@@ -88,12 +118,25 @@ func verifyInstanceEntitlement(tx *gorm.DB, r Request, _ Snapshot) error {
 		if allocation.OrderID <= 0 || allocation.Paid <= 0 {
 			return ErrCalculation
 		}
-		var row struct{ Status uint8 }
-		if err := tx.Table("`order`.orders").Select("status").Where("id=? AND customer_id=?", allocation.OrderID, r.CustomerID).Take(&row).Error; err != nil {
+		var row struct {
+			Status    uint8
+			PayAmount int64
+		}
+		if err := tx.Table("`order`.orders").Select("status,pay_amount").Where("id=? AND customer_id=?", allocation.OrderID, r.CustomerID).Take(&row).Error; err != nil {
 			return ErrEntitlement
 		}
 		if row.Status != order.OrderStatusPaid && row.Status != order.OrderStatusCompleted && row.Status != order.OrderStatusPartialRefund {
 			return ErrEntitlement
+		}
+		// One machine is one machine: this machine's share plus every other in-flight
+		// or completed refund on the same order may never exceed what was paid, so two
+		// machines on one line cannot each refund the whole line.
+		ceiling, err := orderRefundCeiling(tx, allocation.OrderID, r.ApplicationID, row.PayAmount)
+		if err != nil {
+			return err
+		}
+		if ceiling {
+			return ErrRefundCeiling
 		}
 	}
 	return nil
