@@ -54,6 +54,9 @@ type OrderView struct {
 	Remark         *string         `json:"remark,omitempty"`
 	CreatedAt      string          `json:"createdAt"`
 	Items          []OrderItemView `json:"items,omitempty"`
+	// Siblings lists the other single-machine orders created by the same purchase,
+	// so the console can show and settle a batch without inventing a batch entity.
+	Siblings []OrderView `json:"siblings,omitempty"`
 }
 
 // OrderItemView 订单明细视图。
