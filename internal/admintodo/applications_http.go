@@ -1,6 +1,7 @@
 package admintodo
 
 import (
+	billtypes "ddyidc/internal/billing/types"
 	dom "ddyidc/internal/payment/domain"
 	workflow "ddyidc/internal/payment/repository/refundworkflow"
 	"ddyidc/pkg/auth"
@@ -129,7 +130,7 @@ func registerApplications(server *rest.Server, db *gorm.DB, manager *auth.Manage
 }
 
 func refundWorkflowError(w http.ResponseWriter, err error) {
-	for _, known := range []error{workflow.ErrInput, workflow.ErrConflict, workflow.ErrCalculation, workflow.ErrEntitlement, workflow.ErrPolicy, workflow.ErrRefundCeiling} {
+	for _, known := range []error{workflow.ErrInput, workflow.ErrConflict, workflow.ErrCalculation, workflow.ErrEntitlement, workflow.ErrPolicy, workflow.ErrRefundCeiling, billtypes.ErrConflict, billtypes.ErrNotFound, billtypes.ErrDisabled} {
 		if errors.Is(err, known) {
 			code := http.StatusConflict
 			if errors.Is(err, workflow.ErrInput) {
