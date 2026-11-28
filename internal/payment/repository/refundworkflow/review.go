@@ -186,7 +186,7 @@ func review(ctx context.Context, db *gorm.DB, id int64, actor Actor, in ReviewIn
 			if err != nil {
 				return err
 			}
-			if in.AmountMode != "" && in.AmountMode != "daily" && (req.Source != "order" || machine && intent.Action != "direct_balance") {
+			if !manualAmountAllowed(req.Source, machine, intent.Action, in.AmountMode) {
 				return ErrInput
 			}
 			calc, err = SelectAmount(calc, in.AmountMode, in.CustomAmount)
