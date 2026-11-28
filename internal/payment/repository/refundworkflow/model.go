@@ -9,7 +9,7 @@ import (
 
 var ErrInput = errors.New("退款参数不完整或无效")
 var ErrConflict = errors.New("退款对象、计费依据或业务状态已变化，请刷新后核查")
-var ErrEntitlement = errors.New("请先核查并终止退款服务；运行中、开通中或结果未知的服务不能完成退款")
+var ErrEntitlement = errors.New("待开通、开通中或异常状态的服务不能完成退款；已删除的实例可以照常退款")
 var ErrCalculation = errors.New("计费周期或费用明细不完整，请先核查原始账单，不能估算退款")
 var ErrPolicy = errors.New("退款只允许后台审核后退入账户余额，不允许自动退款或登记外部退款完成")
 

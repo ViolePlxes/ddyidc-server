@@ -47,6 +47,18 @@ func lockInstanceSource(tx *gorm.DB, r Request) error {
 	return nil
 }
 
+// refundableInstanceState reports whether a machine in this state may still be
+// refunded. Provisioning (1), provisioning in flight (2) and abnormal (5) are
+// refused; running (3), stopped (4) and already deleted (6) are allowed, because
+// a machine that no longer exists is exactly what the customer is refunded for.
+func refundableInstanceState(status uint8) bool {
+	switch status {
+	case 1, 2, 5:
+		return false
+	}
+	return true
+}
+
 // verifyInstanceEntitlement refuses to refund a machine that is still being
 // provisioned, already destroyed, or has another refund in flight.
 func verifyInstanceEntitlement(tx *gorm.DB, r Request, _ Snapshot) error {
@@ -54,8 +66,11 @@ func verifyInstanceEntitlement(tx *gorm.DB, r Request, _ Snapshot) error {
 	if err := tx.Where("id=? AND customer_id=?", r.ObjectID, r.CustomerID).Take(&h).Error; err != nil {
 		return ErrEntitlement
 	}
-	// 1 待开通 / 2 开通中 / 5 异常 / 6 已删除 are not refundable here.
-	if h.Status == 1 || h.Status == 2 || h.Status == 5 || h.Status == 6 {
+	// A deleted machine (status 6) stays refundable: the customer paid for a
+	// service that is already gone, and finalizeInstance is prepared to settle
+	// orders for a host that is already at status 6. Only a machine that is still
+	// being provisioned, stuck in an abnormal state, or unknown cannot be settled.
+	if !refundableInstanceState(h.Status) {
 		return ErrEntitlement
 	}
 	var active int64
