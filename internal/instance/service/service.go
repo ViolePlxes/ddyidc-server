@@ -796,17 +796,13 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 		// always record the underlying cause in the journal so a generic message
 		// never hides the real reason again.
 		log.Printf("INSTANCE_ACTION failed instance=%d action=%s err=%v", host.ID, in.Action, err)
-		message := "实例操作暂时不可用，请稍后重试"
-		switch {
-		case errors.Is(err, productionlock.ErrLocked):
-			message = err.Error()
-		case errors.Is(err, ErrTradingLocked):
-			// The specific cause (renewal review / listing / transfer) is carried by
-			// the error, so surface it instead of one catch-all sentence.
-			message = err.Error()
-		case errors.Is(err, ErrUnsupported):
-			message = "当前实例或供应商不支持该操作"
+		// Known sentinels keep both their type and their readable text, so callers and
+		// the HTTP layer can still tell a lock apart from a transient failure.
+		if errors.Is(err, productionlock.ErrLocked) || errors.Is(err, ErrTradingLocked) || errors.Is(err, ErrUnsupported) {
+			_ = s.repo.FinishEvent(ctx, event.ID, 3, nil, "", err.Error())
+			return nil, err
 		}
+		message := "实例操作暂时不可用，请稍后重试"
 		_ = s.repo.FinishEvent(ctx, event.ID, 3, nil, "", message)
 		return nil, errors.New(message)
 	}
