@@ -477,12 +477,28 @@ func (s *Store) savePackageSpec(tx *gorm.DB, localProductID string, in ProductIn
 
 // ensureLineGroup returns (creating when needed) the second-level product group that
 // holds one line's package products.
+//
+// The console renders a two-level category tree (一级 → 二级), so the line group must
+// hang off a primary group. A connect may target a second-level group (the mapping page
+// only offers those), which would place the line group at depth three, where the
+// catalog never looks — that is why a package connect produced 107 invisible products.
+// The selected group is therefore walked up to its primary ancestor first.
 func (s *Store) ensureLineGroup(parentGroupID, name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return parentGroupID, nil
 	}
 	parentID, _ := strconv.ParseInt(strings.TrimSpace(parentGroupID), 10, 64)
+	for step := 0; step < 8 && parentID > 0; step++ {
+		var current productdomain.ProductGroup
+		if err := s.db.Table(current.TableName()).Where("id = ?", parentID).Take(&current).Error; err != nil {
+			break
+		}
+		if current.ParentID <= 0 {
+			break
+		}
+		parentID = current.ParentID
+	}
 	var existing productdomain.ProductGroup
 	err := s.db.Table(existing.TableName()).Where("parent_id = ? AND name = ?", parentID, name).Take(&existing).Error
 	if err == nil {
