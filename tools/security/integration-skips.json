@@ -877,6 +877,10 @@
     "disposition": "isolated_suite_required",
     "verification": "Disposable FOUNDATION_MYSQL_SOCKET database: an order refunded after the machine was terminated must fail the automatic entitlement path, pass the manual path on the purchased snapshot, and still reject a foreign customer. A skip is not a pass."
   },
+  "ddyidc/internal/upstream/provider/kkidc/TestLiveInstance": {
+    "disposition": "external_credentials_and_authorization_required",
+    "verification": "Run with KKIDC_LIVE=1 and KKIDC_LIVE_HOST=<instance id> of an existing machine; exercises detail convergence, start/stop/reboot/reset_password/reinstall/console/monitor and renewal quotes. Free actions only: never buys, renews or refunds. Evidence: deploy-notes/kkidc-trial-provision-20261129.md. A normal-suite skip is not a pass."
+  },
   "ddyidc/internal/upstream/provider/kkidc/TestLiveCreateTrial": {
     "disposition": "external_credentials_and_authorization_required",
     "verification": "Charged live test: needs KKIDC_LIVE=1 plus KKIDC_LIVE_CREATE=1 and an explicit user authorisation for one monthly 1C1G machine (Hong Kong hybrid line, ~19 CNY). Writes an allow-once marker immediately before the charge so a second run is refused; the renew call is never executed (read-only quotes only). Evidence: deploy-notes/kkidc-trial-provision-20261129.md. Never run in routine CI."
