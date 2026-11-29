@@ -169,7 +169,24 @@ func (h *publicHandler) adminSpecs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "读取本地规格快照失败")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"items": []domain.ProductSpec{view.Spec}, "configured": view.Configured, "upstreamStock": view.UpstreamStock, "capturedAt": view.CapturedAt})
+	specs, specsErr := h.products.ListSpecs(r.Context(), id)
+	if specsErr != nil {
+		writeError(w, 500, "读取商品规格失败")
+		return
+	}
+	// Supplier-backed products keep one specification per package; the admin panel
+	// shows those rows (read-only) instead of the single catalogue snapshot.
+	items := make([]map[string]any, 0, len(specs))
+	for _, spec := range specs {
+		if spec == nil {
+			continue
+		}
+		items = append(items, publicSpec(*spec))
+	}
+	if len(items) == 0 {
+		items = append(items, publicSpec(view.Spec))
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "configured": view.Configured, "upstreamStock": view.UpstreamStock, "capturedAt": view.CapturedAt})
 }
 func (h *publicHandler) replaceSpecs(w http.ResponseWriter, r *http.Request) {
 	id, ok := parseProductPathID(w, r)
@@ -329,7 +346,16 @@ func publicConfig(config map[string]string) map[string]string {
 	return out
 }
 func publicSpec(v domain.ProductSpec) map[string]any {
-	return map[string]any{"id": fmt.Sprint(v.ID), "productId": fmt.Sprint(v.ProductID), "name": v.Name, "vcpu": v.VCPU, "memory": v.Memory, "osFamily": v.OSFamily, "processorModel": v.ProcessorModel, "processorFrequency": v.ProcessorFrequency, "defense": v.Defense, "upstreamBandwidth": v.UpstreamBandwidth, "downstreamRate": v.DownstreamRate, "stock": v.Stock, "priceMode": v.PriceMode, "price": v.Price, "sort": v.Sort}
+	spec := map[string]any{"id": fmt.Sprint(v.ID), "productId": fmt.Sprint(v.ProductID), "name": v.Name, "vcpu": v.VCPU, "memory": v.Memory, "osFamily": v.OSFamily, "processorModel": v.ProcessorModel, "processorFrequency": v.ProcessorFrequency, "defense": v.Defense, "upstreamBandwidth": v.UpstreamBandwidth, "downstreamRate": v.DownstreamRate, "stock": v.Stock, "priceMode": v.PriceMode, "price": v.Price, "sort": v.Sort}
+	// A supplier-backed specification pins the options its package fixes; the console
+	// needs them to lock the configurator and to quote exactly that package.
+	if key := strings.TrimSpace(v.PackageKey); key != "" {
+		spec["packageKey"] = key
+	}
+	if config := strings.TrimSpace(v.UpstreamConfig); config != "" {
+		spec["upstreamConfig"] = config
+	}
+	return spec
 }
 func publicSpecs(values []*domain.ProductSpec) []map[string]any {
 	out := make([]map[string]any, 0, len(values))
