@@ -2,14 +2,67 @@ package kkidc
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"ddyidc/internal/upstream/provider/contracts"
 )
+
+// catalogueTTL caches the line catalogue (plans and images) for a few seconds.
+//
+// One platform quote call runs the order page first and the price query second, so
+// without a cache a single configuration change costs nine upstream round trips
+// (plan_list + images + four cycle prices, twice) ≈ 3s, which is what made the
+// configurator feel broken. Prices a customer actually pays are never cached: only
+// plan_list, the image list and the order page's display cycles are.
+const catalogueTTL = 10 * time.Second
+
+type cachedPlans struct {
+	at   time.Time
+	data *planListData
+}
+
+type cachedImages struct {
+	at     time.Time
+	groups []contracts.ImageGroup
+	index  map[int]imageVersion
+}
+
+type cachedPrice struct {
+	at    time.Time
+	price float64
+}
+
+var (
+	planCache  sync.Map
+	imageCache sync.Map
+	priceCache sync.Map
+)
+
+// cacheKey scopes an entry to one account and line; a second supplier sharing the
+// same host never reads another account's catalogue.
+func (p *Provider) cacheKey(lineID int) string {
+	sum := sha256.Sum256([]byte(p.Supplier.URL + "\x00" + p.Supplier.Token + "\x00" + strconv.Itoa(lineID)))
+	return hex.EncodeToString(sum[:8])
+}
+
+// clearCatalogueCache drops every cached entry. Tests use it so call counts stay
+// honest; production never needs it because entries expire on their own.
+func clearCatalogueCache() {
+	for _, store := range []*sync.Map{&planCache, &imageCache, &priceCache} {
+		store.Range(func(key, _ any) bool {
+			store.Delete(key)
+			return true
+		})
+	}
+}
 
 // Endpoints. Every path below is taken from the vendor documentation (page ids
 // noted) or, where the documentation has no page, from the vendor's own 魔方
@@ -36,15 +89,70 @@ const (
 	optBill       = 201
 	optZone       = 202
 	optModel      = 203
-	optCPU        = 204
-	optMemory     = 205
 	optNetType    = 206
 	optBandwidth  = 207
 	optProtect    = 208
 	optSystemDisk = 209
 	optDataDisk   = 210
 	optImage      = 211
+	// optCPU and optMemory are legacy read-only inputs: the order page no longer
+	// publishes them separately, because three independent selects (机型 / CPU / 内存)
+	// produced combinations the vendor does not sell — only ~22% of the space exists,
+	// so changing any one of them failed with "该线路不支持所选机型、CPU、内存与网络类型的组合".
+	// The specification is now one select per model: id = optSpecBase + cpuModelID,
+	// value = cpu*1000 + memory. Legacy snapshots are still decoded.
+	optCPU      = 204
+	optMemory   = 205
+	optSpecBase = 300
 )
+
+// isSpecOptionID reports whether an option id is a per-model specification picker.
+// The range stops at 400 so it can never swallow the bandwidth pickers (5xx).
+func isSpecOptionID(id int) bool { return id > optSpecBase && id < optSpecBase+100 }
+
+// bandwidthOptionID is the picker for one bill method: a line whose
+// specifications demand different bandwidth ranges cannot share a single control,
+// so each bill method gets its own (revealed by 计费方式) and a bill method whose
+// specifications share no window gets no picker at all.
+func bandwidthOptionID(billMethod int) int { return 500 + billMethod }
+
+func isBandwidthOptionID(id int) bool { return id > 500 && id < 600 }
+
+// bandwidthWindow is the intersection of every specification's allowed range for
+// one bill method: a value inside it is valid for all of them.
+type bandwidthWindow struct {
+	min, max, step int
+}
+
+func noteBandwidthWindow(windows map[int]*bandwidthWindow, billMethod, minimum, maximum, step int) {
+	if minimum <= 0 {
+		minimum = 1
+	}
+	if step <= 0 {
+		step = 1
+	}
+	current, ok := windows[billMethod]
+	if !ok {
+		windows[billMethod] = &bandwidthWindow{min: minimum, max: maximum, step: step}
+		return
+	}
+	if minimum > current.min {
+		current.min = minimum
+	}
+	if maximum < current.max {
+		current.max = maximum
+	}
+	if step > current.step {
+		current.step = step
+	}
+}
+
+func specOptionID(cpuModelID int) int { return optSpecBase + cpuModelID }
+
+// specValue encodes one specification as a single option value.
+func specValue(cpu, memory int) int { return cpu*1000 + memory }
+
+func decodeSpecValue(value int) (cpu, memory int) { return value / 1000, value % 1000 }
 
 // optionFields maps an option ID to the purchase parameter it feeds. The field
 // names the shared order page already recognises for resource sliders
@@ -239,6 +347,12 @@ func (p *Provider) linePlans(ctx context.Context, lineID int) (*planListData, er
 	if lineID <= 0 {
 		return nil, errors.New("商品编号无效")
 	}
+	key := p.cacheKey(lineID)
+	if hit, ok := planCache.Load(key); ok {
+		if entry, ok := hit.(cachedPlans); ok && time.Since(entry.at) < catalogueTTL {
+			return entry.data, nil
+		}
+	}
 	params := map[string]string{}
 	putInt(params, "line_id", lineID)
 	putInt(params, "include_sell_out", 1)
@@ -249,7 +363,25 @@ func (p *Provider) linePlans(ctx context.Context, lineID int) (*planListData, er
 	if len(data.Plans) == 0 {
 		return nil, errors.New("暂未获取到该商品的套餐配置，请稍后重试")
 	}
+	planCache.Store(key, cachedPlans{at: time.Now(), data: &data})
 	return &data, nil
+}
+
+// quoteCyclePrice caches the order page's display price for one cycle of one
+// configuration. Only the order page reads it; Quote always prices live.
+func (p *Provider) quoteCyclePrice(ctx context.Context, sel selection, months int) (float64, error) {
+	key := p.cacheKey(sel.plan.LineID.Int()) + "|" + sel.cacheKey() + "|" + strconv.Itoa(months)
+	if hit, ok := priceCache.Load(key); ok {
+		if entry, ok := hit.(cachedPrice); ok && time.Since(entry.at) < catalogueTTL {
+			return entry.price, nil
+		}
+	}
+	price, err := p.quoteMonths(ctx, sel, months)
+	if err != nil {
+		return 0, err
+	}
+	priceCache.Store(key, cachedPrice{at: time.Now(), price: price})
+	return price, nil
 }
 
 func (p *Provider) lines(ctx context.Context) ([]lineEntry, error) {
@@ -262,6 +394,20 @@ func (p *Provider) lines(ctx context.Context) ([]lineEntry, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID.Int() < out[j].ID.Int() })
 	return out, nil
+}
+
+// excludedImageKeywords drop vendor images this platform does not sell. 快卫士 is
+// the vendor's preinstalled host-security agent; the reseller catalogue carries the
+// clean templates only, matching what the vendor's own import tool filters.
+var excludedImageKeywords = []string{"快卫士"}
+
+func imageExcluded(name string) bool {
+	for _, keyword := range excludedImageKeywords {
+		if strings.Contains(name, keyword) {
+			return true
+		}
+	}
+	return false
 }
 
 // usableImages keeps the versions the vendor did not exclude for this line. The
@@ -278,7 +424,7 @@ func usableImages(group imageGroup, lineID int) []imageVersion {
 				break
 			}
 		}
-		if excluded || strings.TrimSpace(version.ID) == "" {
+		if excluded || strings.TrimSpace(version.ID) == "" || imageExcluded(version.Name) {
 			continue
 		}
 		out = append(out, version)
@@ -291,6 +437,12 @@ func usableImages(group imageGroup, lineID int) []imageVersion {
 // globally unique and stable, so they double as the option value and an order
 // snapshot never drifts.
 func (p *Provider) lineImages(ctx context.Context, lineID int) ([]contracts.ImageGroup, map[int]imageVersion, error) {
+	key := p.cacheKey(lineID) + "|images"
+	if hit, ok := imageCache.Load(key); ok {
+		if entry, ok := hit.(cachedImages); ok && time.Since(entry.at) < catalogueTTL {
+			return entry.groups, entry.index, nil
+		}
+	}
 	params := map[string]string{"mirror_type": "1"}
 	putInt(params, "line_id", lineID)
 	var groups []imageGroup
@@ -335,6 +487,7 @@ func (p *Provider) lineImages(ctx context.Context, lineID int) ([]contracts.Imag
 	if len(index) == 0 {
 		return nil, nil, errors.New("暂未获取到该商品可用的操作系统")
 	}
+	imageCache.Store(key, cachedImages{at: time.Now(), groups: out, index: index})
 	return out, index, nil
 }
 
@@ -550,14 +703,15 @@ func (p *Provider) configOptions(plans *planListData, reference planEntry) ([]co
 		return contracts.ConfigOptionValue{ID: id, Name: name, PriceKnown: &unknown}
 	}
 
-	var zones, models, cpus, memories, netTypes, bills []int
+	var zones, models, netTypes, bills []int
+	specsByModel := map[int]map[int]bool{}
 	zoneNames := map[int]string{}
 	modelNames := map[int]string{}
 	netTypeNames := map[int]string{}
 	billNames := map[int]string{}
 	seen := map[planKey]bool{}
 	protectValues := []int{}
-	bwMin, bwMax, bwStep := 0, 0, 0
+	bandwidthWindows := map[int]*bandwidthWindow{}
 	sysMin, sysMax, sysStep := 0, 0, 0
 	dataMax, dataStep := 0, 0
 	for _, plan := range plans.Plans {
@@ -570,32 +724,20 @@ func (p *Provider) configOptions(plans *planListData, reference planEntry) ([]co
 		zoneNames[key.Zone] = plan.AvailableZoneName
 		models = append(models, key.Model)
 		modelNames[key.Model] = plan.CPUModelName
-		cpus = append(cpus, key.CPU)
-		memories = append(memories, key.Memory)
+		if specsByModel[key.Model] == nil {
+			specsByModel[key.Model] = map[int]bool{}
+		}
+		specsByModel[key.Model][specValue(key.CPU, key.Memory)] = true
 		netTypes = append(netTypes, key.NetType)
 		netTypeNames[key.NetType] = plan.NetTypeName
 		bills = append(bills, key.BillMethod)
 		billNames[key.BillMethod] = plan.BillMethodText
 
 		if rule, ok := plans.Options.BandwidthRules[plan.OptionRefs.BandwidthRule]; ok {
-			if bwMin == 0 || rule.DefaultSize.Int() < bwMin {
-				bwMin = rule.DefaultSize.Int()
-			}
-			if rule.MaxSize.Int() > bwMax {
-				bwMax = rule.MaxSize.Int()
-			}
-			if step := rule.DefaultIncrements.Int(); step > 0 && (bwStep == 0 || step < bwStep) {
-				bwStep = step
-			}
+			noteBandwidthWindow(bandwidthWindows, key.BillMethod, rule.DefaultSize.Int(), rule.MaxSize.Int(), rule.DefaultIncrements.Int())
 		}
 		if rule, ok := plans.Options.TrafficRules[plan.OptionRefs.TrafficRule]; ok {
-			if bwMin == 0 || rule.DefaultBandwidth.Int() < bwMin {
-				bwMin = rule.DefaultBandwidth.Int()
-			}
-			if rule.BandwidthMax.Int() > bwMax {
-				bwMax = rule.BandwidthMax.Int()
-			}
-			bwStep = 1
+			noteBandwidthWindow(bandwidthWindows, key.BillMethod, rule.DefaultBandwidth.Int(), rule.BandwidthMax.Int(), 1)
 		}
 		for _, rule := range plans.Options.ProtectRules[plan.OptionRefs.ProtectRule] {
 			protectValues = append(protectValues, rule.Protect.Int())
@@ -625,19 +767,11 @@ func (p *Provider) configOptions(plans *planListData, reference planEntry) ([]co
 	}
 	zones = uniqueInts(zones)
 	models = uniqueInts(models)
-	cpus = uniqueInts(cpus)
-	memories = uniqueInts(memories)
 	netTypes = uniqueInts(netTypes)
 	bills = uniqueInts(bills)
 	protectValues = uniqueInts(protectValues)
-	if len(zones) == 0 || len(models) == 0 || len(cpus) == 0 || len(memories) == 0 {
+	if len(zones) == 0 || len(models) == 0 || len(specsByModel) == 0 {
 		return nil, errors.New("暂未获取到可用的规格配置")
-	}
-	if bwMin <= 0 || bwMax < bwMin {
-		bwMin, bwMax, bwStep = 1, 1000, 1
-	}
-	if bwStep <= 0 {
-		bwStep = 1
 	}
 	if sysMin <= 0 {
 		sysMin = 30
@@ -670,15 +804,11 @@ func (p *Provider) configOptions(plans *planListData, reference planEntry) ([]co
 	}
 	modelValues := make([]contracts.ConfigOptionValue, 0, len(models))
 	for _, id := range models {
-		modelValues = append(modelValues, value(id, modelNames[id]))
-	}
-	cpuValues := make([]contracts.ConfigOptionValue, 0, len(cpus))
-	for _, cores := range cpus {
-		cpuValues = append(cpuValues, value(cores, strconv.Itoa(cores)+" 核"))
-	}
-	memoryValues := make([]contracts.ConfigOptionValue, 0, len(memories))
-	for _, size := range memories {
-		memoryValues = append(memoryValues, value(size, strconv.Itoa(size)+" G"))
+		name := modelNames[id]
+		if strings.TrimSpace(name) == "" {
+			name = "机型 " + strconv.Itoa(id)
+		}
+		modelValues = append(modelValues, value(id, name))
 	}
 	netValues := make([]contracts.ConfigOptionValue, 0, len(netTypes))
 	for _, id := range netTypes {
@@ -687,11 +817,53 @@ func (p *Provider) configOptions(plans *planListData, reference planEntry) ([]co
 	options = append(options,
 		selectOption(optZone, "zone", "可用区", true, zoneValues, strconv.Itoa(reference.AvailableZoneID.Int())),
 		selectOption(optModel, "cpu_model", "机型", true, modelValues, strconv.Itoa(reference.CPUModelID.Int())),
-		selectOption(optCPU, "cpu", "CPU", true, cpuValues, strconv.Itoa(reference.CPU.Int())),
-		selectOption(optMemory, "memory", "内存", true, memoryValues, strconv.Itoa(reference.Memory.Int())),
-		selectOption(optNetType, "net_type", "网络类型", true, netValues, strconv.Itoa(reference.NetTypeID.Int())),
-		qtyOption(optBandwidth, "bandwidth", "带宽（M）", float64(bwMin), float64(bwMax), float64(bwStep), strconv.Itoa(reference.DefaultBandwidth.Int())),
 	)
+	// One specification picker per model, revealed only while that model is chosen.
+	// Every value is a combination the vendor actually sells, which removes the
+	// invalid space that independent CPU/memory selects used to create.
+	for _, model := range models {
+		specs := make([]int, 0, len(specsByModel[model]))
+		for spec := range specsByModel[model] {
+			specs = append(specs, spec)
+		}
+		sort.Ints(specs)
+		specValues := make([]contracts.ConfigOptionValue, 0, len(specs))
+		for _, spec := range specs {
+			cores, size := decodeSpecValue(spec)
+			specValues = append(specValues, value(spec, fmt.Sprintf("%d 核 %d G", cores, size)))
+		}
+		if len(specValues) == 0 {
+			continue
+		}
+		def := specs[0]
+		if model == reference.CPUModelID.Int() {
+			if wanted := specValue(reference.CPU.Int(), reference.Memory.Int()); intSet(specs)[wanted] {
+				def = wanted
+			}
+		}
+		option := selectOption(specOptionID(model), "spec", "规格", true, specValues, strconv.Itoa(def))
+		option.Field = "spec"
+		option.VisibleWhen = []contracts.ConfigCondition{{OptionID: optModel, Values: []string{strconv.Itoa(model)}}}
+		options = append(options, option)
+	}
+	options = append(options,
+		selectOption(optNetType, "net_type", "网络类型", true, netValues, strconv.Itoa(reference.NetTypeID.Int())),
+	)
+	// One bandwidth control per bill method, limited to the range every
+	// specification of that bill method accepts. When those specifications share no
+	// range (line 9 pins按量计费 at 30 and starts固定带宽 at 3..50), no picker is
+	// published and the selected specification's own default is used instead.
+	for _, bill := range bills {
+		window, ok := bandwidthWindows[bill]
+		if !ok || window.max <= window.min {
+			continue
+		}
+		option := qtyOption(bandwidthOptionID(bill), "bandwidth", "带宽（M）", float64(window.min), float64(window.max), float64(window.step), strconv.Itoa(window.min))
+		if len(bills) > 1 {
+			option.VisibleWhen = []contracts.ConfigCondition{{OptionID: optBill, Values: []string{strconv.Itoa(bill)}}}
+		}
+		options = append(options, option)
+	}
 	// A line whose only protection tier is zero sells every machine without DDoS
 	// protection, so the picker is omitted and the vendor default is sent.
 	if len(protectValues) > 0 && !(len(protectValues) == 1 && protectValues[0] == 0) {
@@ -746,22 +918,21 @@ func (p *Provider) GetOrderPage(productID int) (*contracts.OrderPage, error) {
 	// The reference selection is what the cycle prices are quoted for: the
 	// cheapest configuration of the line, with the vendor's own defaults.
 	base, err := p.selectionFromValues(plans, reference, map[string]string{
-		strconv.Itoa(optBill):       strconv.Itoa(reference.BillMethod.Int()),
-		strconv.Itoa(optZone):       strconv.Itoa(reference.AvailableZoneID.Int()),
-		strconv.Itoa(optModel):      strconv.Itoa(reference.CPUModelID.Int()),
-		strconv.Itoa(optCPU):        strconv.Itoa(reference.CPU.Int()),
-		strconv.Itoa(optMemory):     strconv.Itoa(reference.Memory.Int()),
-		strconv.Itoa(optNetType):    strconv.Itoa(reference.NetTypeID.Int()),
-		strconv.Itoa(optBandwidth):  strconv.Itoa(reference.DefaultBandwidth.Int()),
-		strconv.Itoa(optSystemDisk): strconv.Itoa(reference.SystemDiskDefaultSize.Int()),
-		strconv.Itoa(optImage):      strconv.Itoa(defaultImage),
+		strconv.Itoa(optBill):  strconv.Itoa(reference.BillMethod.Int()),
+		strconv.Itoa(optZone):  strconv.Itoa(reference.AvailableZoneID.Int()),
+		strconv.Itoa(optModel): strconv.Itoa(reference.CPUModelID.Int()),
+		strconv.Itoa(specOptionID(reference.CPUModelID.Int())): strconv.Itoa(specValue(reference.CPU.Int(), reference.Memory.Int())),
+		strconv.Itoa(optNetType):                               strconv.Itoa(reference.NetTypeID.Int()),
+		strconv.Itoa(optBandwidth):                             strconv.Itoa(reference.DefaultBandwidth.Int()),
+		strconv.Itoa(optSystemDisk):                            strconv.Itoa(reference.SystemDiskDefaultSize.Int()),
+		strconv.Itoa(optImage):                                 strconv.Itoa(defaultImage),
 	}, index)
 	if err != nil {
 		return nil, err
 	}
 	cycles := []contracts.CycleItem{}
 	for _, cycle := range billingCycles {
-		price, quoteErr := p.quoteMonths(ctx, base, cycle.Months)
+		price, quoteErr := p.quoteCyclePrice(ctx, base, cycle.Months)
 		if quoteErr != nil {
 			continue
 		}

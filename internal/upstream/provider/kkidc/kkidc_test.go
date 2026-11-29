@@ -560,7 +560,7 @@ func TestOrderPageExposesStableOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("order page: %v", err)
 	}
-	wanted := map[int]bool{optZone: true, optModel: true, optCPU: true, optMemory: true, optNetType: true, optBandwidth: true, optProtect: true, optSystemDisk: true, optDataDisk: true, optImage: true}
+	wanted := map[int]bool{optZone: true, optModel: true, optNetType: true, optProtect: true, optSystemDisk: true, optDataDisk: true, optImage: true, specOptionID(1): true, bandwidthOptionID(1): true}
 	for _, option := range page.ConfigOptions {
 		if !wanted[option.ID] {
 			t.Fatalf("unexpected option id %d", option.ID)
@@ -569,6 +569,21 @@ func TestOrderPageExposesStableOptions(t *testing.T) {
 	}
 	if len(wanted) != 0 {
 		t.Fatalf("missing options: %v", wanted)
+	}
+	// CPU and memory are no longer independent pickers: their cross product was
+	// mostly unsellable, which made every single-option change fail the quote.
+	for _, option := range page.ConfigOptions {
+		if option.Field == "spec" {
+			if len(option.VisibleWhen) != 1 || option.VisibleWhen[0].OptionID != optModel {
+				t.Fatalf("spec option %d must be revealed by the model picker", option.ID)
+			}
+			if option.Options[0].ID != specValue(2, 4) {
+				t.Fatalf("spec value = %d, want the fixture's 2C4G", option.Options[0].ID)
+			}
+		}
+		if option.ID == optCPU || option.ID == optMemory {
+			t.Fatalf("option %d must not be published any more", option.ID)
+		}
 	}
 	if len(page.Cycles) != 4 {
 		t.Fatalf("cycles = %d, want the four platform cycles", len(page.Cycles))
@@ -964,5 +979,153 @@ func TestSourceLiteralsCarryNoSupplierBrand(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+// multiSpecPlans builds a line with several sellable specifications and both bill
+// methods, so the specification picker can be checked against real combinations.
+func multiSpecPlans() *planListData {
+	plans := fixturePlans()
+	base := plans.Plans[0]
+	plans.Plans = nil
+	plans.Options.TrafficRules = map[string]trafficRule{"t1": {DefaultBandwidth: flexInt(10), BandwidthMax: flexInt(100)}}
+	for _, spec := range [][2]int{{1, 1}, {2, 2}, {2, 4}, {4, 8}} {
+		for _, bill := range []int{1, 2} {
+			entry := base
+			entry.CPU = flexInt(spec[0])
+			entry.Memory = flexInt(spec[1])
+			entry.BillMethod = flexInt(bill)
+			entry.OptionRefs.TrafficRule = ""
+			plans.Plans = append(plans.Plans, entry)
+		}
+	}
+	return plans
+}
+
+func specValues(pairs map[string]string) map[string]string {
+	values := map[string]string{"201": "1", "202": "1", "203": "1", "206": "1", "207": "10", "208": "50", "209": "30", "210": "0", "211": "15"}
+	for key, value := range pairs {
+		values[key] = value
+	}
+	return values
+}
+
+func TestEveryPublishedSpecificationResolves(t *testing.T) {
+	p := New(contracts.Supplier{Token: "key", Secret: testSecret})
+	plans := multiSpecPlans()
+	page, err := p.configOptions(plans, plans.Plans[0])
+	if err != nil {
+		t.Fatalf("config options: %v", err)
+	}
+	published := 0
+	for _, option := range page {
+		if option.Field != "spec" {
+			continue
+		}
+		for _, choice := range option.Options {
+			cores, size := decodeSpecValue(choice.ID)
+			values := specValues(map[string]string{strconv.Itoa(option.ID): strconv.Itoa(choice.ID)})
+			selection, err := p.selectionFromValues(plans, plans.Plans[0], values, fixtureImages())
+			if err != nil {
+				t.Fatalf("spec %s (%d core / %d G) must quote: %v", choice.Name, cores, size, err)
+			}
+			if selection.plan.CPU.Int() != cores || selection.plan.Memory.Int() != size {
+				t.Fatalf("spec %s resolved to %dC%dG", choice.Name, selection.plan.CPU.Int(), selection.plan.Memory.Int())
+			}
+			published++
+		}
+	}
+	if published != 4 {
+		t.Fatalf("published specs = %d, want the fixture's four specifications", published)
+	}
+}
+
+func TestSpecFromAnotherModelIsRefused(t *testing.T) {
+	p := New(contracts.Supplier{Token: "key", Secret: testSecret})
+	plans := multiSpecPlans()
+	values := specValues(map[string]string{strconv.Itoa(specOptionID(1)): strconv.Itoa(specValue(64, 256))})
+	if _, err := p.selectionFromValues(plans, plans.Plans[0], values, fixtureImages()); err == nil {
+		t.Fatal("a specification the line does not sell must be refused")
+	}
+}
+
+func TestLegacySnapshotWithCPUAndMemoryStillResolves(t *testing.T) {
+	p := New(contracts.Supplier{Token: "key", Secret: testSecret})
+	plans := multiSpecPlans()
+	legacy := fullValues()
+	legacy["203"] = "1"
+	legacy["204"] = "2"
+	legacy["205"] = "2"
+	resolved, err := p.selectionFromValues(plans, plans.Plans[0], legacy, fixtureImages())
+	if err != nil {
+		t.Fatalf("legacy snapshot: %v", err)
+	}
+	specified := specValues(map[string]string{strconv.Itoa(specOptionID(1)): strconv.Itoa(specValue(2, 2))})
+	fresh, err := p.selectionFromValues(plans, plans.Plans[0], specified, fixtureImages())
+	if err != nil {
+		t.Fatalf("spec snapshot: %v", err)
+	}
+	if resolved.plan.key() != fresh.plan.key() {
+		t.Fatalf("legacy %v and spec %v must resolve to the same plan", resolved.plan.key(), fresh.plan.key())
+	}
+}
+
+func TestImagePickerDropsTheSecurityAgentTemplates(t *testing.T) {
+	if !imageExcluded("Ubuntu_16.04_x64_快卫士") || !imageExcluded("Windows_Server_2019_x64_快卫士") {
+		t.Fatal("the vendor's preinstalled security agent images must be filtered out")
+	}
+	if imageExcluded("Ubuntu_22.04_x64") {
+		t.Fatal("clean templates must stay sellable")
+	}
+	group := imageGroup{Name: "Ubuntu", Children: []imageVersion{
+		{ID: "0207", Name: "Ubuntu_22.04_x64"},
+		{ID: "0208", Name: "Ubuntu_22.04_x64_快卫士"},
+	}}
+	kept := usableImages(group, 9)
+	if len(kept) != 1 || kept[0].ID != "0207" {
+		t.Fatalf("usable images = %v, want only the clean template", kept)
+	}
+}
+
+func TestCatalogueCacheKeepsAQuoteToThreeCalls(t *testing.T) {
+	fake := newFakeUpstream(t)
+	clearCatalogueCache()
+	provider := fake.provider()
+	page, err := provider.GetOrderPage(1)
+	if err != nil {
+		t.Fatalf("order page: %v", err)
+	}
+	plansAfterPage := fake.countOf(pathPlans)
+	imagesAfterPage := fake.countOf(pathImages)
+	quotesAfterPage := fake.countOf(pathQuote)
+	if plansAfterPage != 1 || imagesAfterPage != 1 {
+		t.Fatalf("order page fetched the catalogue %d/%d times", plansAfterPage, imagesAfterPage)
+	}
+	if quotesAfterPage != 4 {
+		t.Fatalf("order page quotes = %d, want 4", quotesAfterPage)
+	}
+	values := map[string]string{}
+	for _, option := range page.ConfigOptions {
+		values[strconv.Itoa(option.ID)] = option.Default
+	}
+	if _, err := provider.Quote(context.Background(), contracts.QuoteRequest{ProductID: 1, Cycle: "monthly", Quantity: 1, ConfigOptions: values}); err != nil {
+		t.Fatalf("quote: %v", err)
+	}
+	if got := fake.countOf(pathPlans); got != plansAfterPage {
+		t.Fatalf("the quote refetched plan_list (%d -> %d); the cache is not working", plansAfterPage, got)
+	}
+	if got := fake.countOf(pathImages); got != imagesAfterPage {
+		t.Fatalf("the quote refetched the image list (%d -> %d)", imagesAfterPage, got)
+	}
+	// One price query for the configuration itself — nothing else.
+	if got := fake.countOf(pathQuote); got != quotesAfterPage+1 {
+		t.Fatalf("quote calls = %d, want %d", got, quotesAfterPage+1)
+	}
+	// A second order page within the TTL also reuses everything.
+	if _, err := provider.GetOrderPage(1); err != nil {
+		t.Fatalf("second order page: %v", err)
+	}
+	if got := fake.countOf(pathQuote); got != quotesAfterPage+1 {
+		t.Fatalf("second order page re-quoted cycles: %d", got)
 	}
 }

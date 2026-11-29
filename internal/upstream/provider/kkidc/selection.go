@@ -92,6 +92,40 @@ func optionInt(values map[string]string, id, fallback int) int {
 	return n
 }
 
+// specOf resolves the chosen specification. The order page publishes one picker per
+// model (id = optSpecBase+model, value = cpu*1000+memory); an order snapshot written
+// before that change still carries the separate CPU and memory options.
+func specOf(values map[string]string, model int, reference planEntry) (int, int) {
+	if raw, ok := values[strconv.Itoa(specOptionID(model))]; ok {
+		if value, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && value > 0 {
+			if cpu, memory := decodeSpecValue(value); cpu > 0 && memory > 0 {
+				return cpu, memory
+			}
+		}
+	}
+	return optionInt(values, optCPU, reference.CPU.Int()), optionInt(values, optMemory, reference.Memory.Int())
+}
+
+// cacheKey identifies one priced configuration so the order page can reuse a cycle
+// price for a few seconds. Quote itself never reads it.
+func (s selection) cacheKey() string {
+	parts := []string{
+		strconv.Itoa(s.plan.LineID.Int()),
+		strconv.Itoa(s.plan.CPUModelID.Int()),
+		strconv.Itoa(s.plan.CPU.Int()),
+		strconv.Itoa(s.plan.Memory.Int()),
+		strconv.Itoa(s.plan.BillMethod.Int()),
+		strconv.Itoa(s.plan.AvailableZoneID.Int()),
+		strconv.Itoa(s.plan.NetTypeID.Int()),
+		strconv.Itoa(optionInt(s.values, optBandwidth, s.plan.DefaultBandwidth.Int())),
+		strconv.Itoa(optionInt(s.values, optProtect, s.plan.DefaultProtect.Int())),
+		strconv.Itoa(optionInt(s.values, optSystemDisk, s.plan.SystemDiskDefaultSize.Int())),
+		strconv.Itoa(optionInt(s.values, optDataDisk, 0)),
+		strings.TrimSpace(s.image.ID),
+	}
+	return strings.Join(parts, ",")
+}
+
 // selectionFromValues decodes the order snapshot (option ID -> value) into the
 // vendor parameters. Unknown or out-of-range values are refused rather than
 // silently replaced, because a wrong specification would still be charged.
@@ -102,18 +136,35 @@ func (p *Provider) selectionFromValues(plans *planListData, reference planEntry,
 		if err != nil {
 			return out, errors.New("包含未知配置项")
 		}
-		if _, ok := optionFields[id]; !ok {
-			return out, errors.New("包含未知配置项")
+		if _, ok := optionFields[id]; ok {
+			continue
+		}
+		if isSpecOptionID(id) || isBandwidthOptionID(id) {
+			continue
+		}
+		return out, errors.New("包含未知配置项")
+	}
+	model := optionInt(values, optModel, reference.CPUModelID.Int())
+	// A specification picker that belongs to another model means the caller priced
+	// one shape and would buy another; refuse instead of silently using the default
+	// of the selected model (which is how a 16C24G request could have been charged
+	// as 1C1G).
+	for rawID, rawValue := range values {
+		id, err := strconv.Atoi(strings.TrimSpace(rawID))
+		if err != nil || !isSpecOptionID(id) || strings.TrimSpace(rawValue) == "" {
+			continue
+		}
+		if id != specOptionID(model) {
+			return out, errors.New("配置项与所选机型不匹配，请重新选择")
 		}
 	}
 	key := planKey{
 		BillMethod: optionInt(values, optBill, reference.BillMethod.Int()),
 		Zone:       optionInt(values, optZone, reference.AvailableZoneID.Int()),
 		Model:      optionInt(values, optModel, reference.CPUModelID.Int()),
-		CPU:        optionInt(values, optCPU, reference.CPU.Int()),
-		Memory:     optionInt(values, optMemory, reference.Memory.Int()),
 		NetType:    optionInt(values, optNetType, reference.NetTypeID.Int()),
 	}
+	key.CPU, key.Memory = specOf(values, key.Model, reference)
 	matched := false
 	for _, plan := range plans.Plans {
 		if plan.key() != key {
@@ -168,12 +219,40 @@ func (p *Provider) selectionFromValues(plans *planListData, reference planEntry,
 	if out.systemDisk.Min <= 0 {
 		return out, errors.New("暂未获取到该规格的磁盘规则，请稍后重试")
 	}
-	if !out.bandwidth.allows(optionInt(values, optBandwidth, out.plan.DefaultBandwidth.Int())) {
+	// The bandwidth picker is published per bill method, and it is omitted when the
+	// specifications of that bill method share no bandwidth window. Both cases end
+	// here: a missing value falls back to the selected specification's own default,
+	// never to the reference plan's (which belong to the cheapest specification).
+	bandwidth := optionInt(values, bandwidthOptionID(out.plan.BillMethod.Int()), 0)
+	if bandwidth == 0 {
+		bandwidth = optionInt(values, optBandwidth, 0)
+	}
+	if bandwidth == 0 {
+		bandwidth = out.plan.DefaultBandwidth.Int()
+	}
+	if bandwidth == 0 {
+		bandwidth = out.bandwidth.Min
+	}
+	if !out.bandwidth.allows(bandwidth) {
 		return out, errors.New("带宽超出该线路允许范围或不符合步长")
 	}
-	if !out.systemDisk.allows(optionInt(values, optSystemDisk, out.plan.SystemDiskDefaultSize.Int())) {
+	systemDisk := optionInt(values, optSystemDisk, 0)
+	if systemDisk == 0 {
+		systemDisk = out.plan.SystemDiskDefaultSize.Int()
+	}
+	if systemDisk == 0 {
+		systemDisk = out.systemDisk.Min
+	}
+	if !out.systemDisk.allows(systemDisk) {
 		return out, errors.New("系统盘大小超出该线路允许范围或不符合步长")
 	}
+	// The rendered snapshot keeps the resolved numbers so buyParams needs no second
+	// fallback chain.
+	if out.values == nil {
+		out.values = map[string]string{}
+	}
+	out.values[strconv.Itoa(bandwidthOptionID(out.plan.BillMethod.Int()))] = strconv.Itoa(bandwidth)
+	out.values[strconv.Itoa(optSystemDisk)] = strconv.Itoa(systemDisk)
 	if disk := optionInt(values, optDataDisk, 0); disk > 0 {
 		if !out.hasDataDisk || !out.dataDisk.allows(disk) {
 			return out, errors.New("数据盘大小超出该线路允许范围或不符合步长")
