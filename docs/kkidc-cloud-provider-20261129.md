@@ -165,6 +165,24 @@ Body: { ...业务参数, request_time: "yyyy-MM-dd HH:mm:ss", sign_type: 1, sign
 - **配置唯一来源是 `plan_list`**：`line_config_list` 返回的系统盘边界与套餐规则不一致，
   以 `plan_list` 为准（任务书第十六节风险已确认）。
 
+### 5.1 上游套餐 = 本地规格（v0.1.286）
+
+供应商只卖固定的「机型 + CPU + 内存」套餐，没有自由选配。适配器实现可选的
+`contracts.PackageProvider`（`packages.go`），把 `plan_list` 折叠成套餐：
+
+- 一条线路 107 个套餐（线路 9）/ 48 个（线路 22）/ 251 个（线路 1），同 CPU 内存、
+  不同机型的套餐用 `名称 · 机型` 消歧；
+- 计费方式不拆规格（固定带宽 / 按量计费仍是配置项）；售罄套餐不进规格；
+- 每条套餐带 `Config`（`203`=机型、`300+机型`=CPU×1000+内存），下单时可还原成唯一套餐。
+
+平台侧：对接与目录同步时把套餐写成**本地规格**（`product.product_specs`，新增
+`package_key` / `upstream_config` 两列），一条线路的商品因此有 N 个规格卡片；
+`ReplaceSpecs` 拒绝手工编辑上游商品的规格（提示"由上游套餐同步生成"）。
+前端按规格里的 `upstreamConfig` 锁定对应配置项（隐藏输入、报价与下单自动带入）。
+
+为了支持这一点，`20261130_upstream_multi_spec.sql` 撤销了 20260913 的
+"一商品一规格"唯一索引；本地直营商品仍由代码强制一商品一规格。
+
 ## 六、计费周期
 
 平台只卖四种周期（`internal/upstream/service/quote.go:206` 白名单）：月付 1、季付 3、半年付 6、年付 12。

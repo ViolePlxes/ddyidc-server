@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -180,6 +181,9 @@ func (s *Store) AddProduct(in ProductInput) (model.UpstreamProduct, error) {
 				return findErr
 			}
 			if e := ensurePublishedLocalProduct(tx, &v, detail, page); e != nil {
+				return e
+			}
+			if e := s.syncPackages(tx, in.SupplierID, in.UpstreamProductID, v.ProductID); e != nil {
 				return e
 			}
 			if findErr == nil {
@@ -364,6 +368,61 @@ func (s *Store) findProduct(key string) (model.UpstreamProduct, error) {
 	return v, e
 }
 func (s *Store) SyncProduct(key string) error { _, err := s.SyncProductWithSummary(key); return err }
+
+// syncPackages republishes the supplier's fixed packages as local specifications.
+//
+// A supplier catalogue is a list of prebuilt shapes (机型/CPU/内存), so the local
+// product keeps one specification per package. Adapters that sell free CPU and memory
+// combinations do not implement PackageProvider and keep the single-specification
+// behaviour.
+func (s *Store) syncPackages(tx *gorm.DB, supplierID string, upstreamProductID int, localProductID string) error {
+	provider, err := s.ProviderFor(supplierID)
+	if err != nil {
+		return err
+	}
+	catalogue, ok := provider.(contracts.PackageProvider)
+	if !ok {
+		return nil
+	}
+	packages, err := catalogue.Packages(upstreamProductID)
+	if err != nil {
+		// A package refresh failure must not fail the whole sync: the catalogue row
+		// itself is already published and the previous specifications stay valid.
+		return nil
+	}
+	if len(packages) == 0 {
+		return nil
+	}
+	productID, err := strconv.ParseInt(strings.TrimSpace(localProductID), 10, 64)
+	if err != nil || productID <= 0 {
+		return nil
+	}
+	return specification.SavePackages(tx, productID, packageSpecRows(packages))
+}
+
+// packageSpecRows maps supplier packages onto local specification rows. Kept pure so
+// the mapping is testable without a database.
+func packageSpecRows(packages []contracts.PackageSpec) []productdomain.ProductSpec {
+	rows := make([]productdomain.ProductSpec, 0, len(packages))
+	for index, spec := range packages {
+		raw, err := json.Marshal(spec.Config)
+		if err != nil {
+			continue
+		}
+		rows = append(rows, productdomain.ProductSpec{
+			Name:           spec.Name,
+			VCPU:           spec.VCPU,
+			Memory:         spec.Memory,
+			ProcessorModel: spec.Model,
+			PriceMode:      "upstream",
+			Price:          spec.Price,
+			Sort:           index,
+			PackageKey:     spec.Key,
+			UpstreamConfig: string(raw),
+		})
+	}
+	return rows
+}
 
 func ensurePublishedLocalProduct(tx *gorm.DB, mapping *model.UpstreamProduct, detail *contracts.UpstreamProductDetail, pages ...*contracts.OrderPage) error {
 	var page *contracts.OrderPage

@@ -135,6 +135,56 @@ func Save(db *gorm.DB, productID int64, view View) error {
 	return db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "product_id"}}, DoUpdates: clause.AssignmentColumns([]string{"data", "captured_at"})}).Create(&row).Error
 }
 
+// SavePackages writes the specifications a supplier catalogue sells for one product.
+//
+// A supplier product is a list of fixed packages (机型/CPU/内存), so the local product
+// keeps one specification per package instead of a single collapsed one. Rows are
+// matched by PackageKey, which stays stable across syncs; a package that disappeared
+// upstream is removed, a legacy collapsed row (empty PackageKey) is replaced.
+func SavePackages(db *gorm.DB, productID int64, specs []domain.ProductSpec) error {
+	if len(specs) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		if strings.TrimSpace(spec.PackageKey) == "" {
+			return errors.New("supplier specification without a package key")
+		}
+		keys = append(keys, spec.PackageKey)
+	}
+	if err := db.Exec("DELETE FROM product.product_specs WHERE product_id = ? AND (COALESCE(package_key,'') = '' OR package_key NOT IN (?))", productID, keys).Error; err != nil {
+		return err
+	}
+	var existing []domain.ProductSpec
+	if err := db.Where("product_id = ?", productID).Find(&existing).Error; err != nil {
+		return err
+	}
+	byKey := map[string]domain.ProductSpec{}
+	for _, row := range existing {
+		if row.PackageKey != "" {
+			byKey[row.PackageKey] = row
+		}
+	}
+	for index, spec := range specs {
+		row := spec
+		row.ProductID = productID
+		row.Sort = index
+		if current, ok := byKey[row.PackageKey]; ok {
+			row.ID = current.ID
+			row.CreatedAt = current.CreatedAt
+			if err := db.Save(&row).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		row.ID = 0
+		if err := db.Create(&row).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ProductBase is the already loaded, local catalogue projection.
 type ProductBase struct {
 	ID    int64

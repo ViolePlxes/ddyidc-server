@@ -141,7 +141,43 @@ func (r *GormRepository) EnsureSpecsSchema(c context.Context) error {
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`).Error; err != nil {
 		return err
 	}
+	if err := ensureSpecPackageColumns(r.db.WithContext(c)); err != nil {
+		return err
+	}
 	return ensureSingleSpecSchema(r.db.WithContext(c))
+}
+
+// ensureSpecPackageColumns adds the supplier-package columns and removes the
+// single-specification unique index.
+//
+// The 20260913 migration collapsed every product to one specification, which is
+// still right for locally delivered products. Supplier catalogues sell fixed packages
+// (机型/CPU/内存), so one upstream product now keeps one specification per package and
+// the unique index cannot stay. Locally delivered products are still enforced to hold
+// exactly one specification by ReplaceSpecs.
+func ensureSpecPackageColumns(db *gorm.DB) error {
+	for name, definition := range map[string]string{
+		"package_key":     "varchar(64) NOT NULL DEFAULT ''",
+		"upstream_config": "json NULL",
+	} {
+		var exists int64
+		if err := db.Raw("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='product' AND table_name='product_specs' AND column_name=?", name).Scan(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			if err := db.Exec("ALTER TABLE product.product_specs ADD COLUMN " + name + " " + definition).Error; err != nil {
+				return err
+			}
+		}
+	}
+	var index int64
+	if err := db.Raw("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='product' AND table_name='product_specs' AND index_name='uk_product_spec'").Scan(&index).Error; err != nil {
+		return err
+	}
+	if index > 0 {
+		return db.Exec("ALTER TABLE product.product_specs DROP INDEX uk_product_spec").Error
+	}
+	return nil
 }
 func (r *GormRepository) CreateGroup(c context.Context, v *dom.ProductGroup) error {
 	return r.db.WithContext(c).Table(groupTable).Create(v).Error
@@ -201,19 +237,18 @@ func ensureSingleSpecSchema(db *gorm.DB) error {
 	if err := specification.EnsureSchema(db); err != nil {
 		return err
 	}
+	// Supplier-backed products legitimately hold one specification per supplier
+	// package; only locally delivered products must stay at exactly one.
 	var duplicates int64
-	if err := db.Raw("SELECT COUNT(*) FROM (SELECT product_id FROM product.product_specs GROUP BY product_id HAVING COUNT(*)>1) d").Scan(&duplicates).Error; err != nil {
+	if err := db.Raw(`SELECT COUNT(*) FROM (
+		SELECT s.product_id FROM product.product_specs s
+		LEFT JOIN product.upstream_products u ON u.product_id = s.product_id
+		WHERE u.product_id IS NULL
+		GROUP BY s.product_id HAVING COUNT(*) > 1) d`).Scan(&duplicates).Error; err != nil {
 		return err
 	}
 	if duplicates > 0 {
 		return fmt.Errorf("run migrations/20260913_single_product_spec.sql to archive legacy multi-row specs first")
-	}
-	var indexes int64
-	if err := db.Raw("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema='product' AND table_name='product_specs' AND index_name='uk_product_spec'").Scan(&indexes).Error; err != nil {
-		return err
-	}
-	if indexes == 0 {
-		return db.Exec("ALTER TABLE product.product_specs ADD UNIQUE KEY uk_product_spec(product_id)").Error
 	}
 	return nil
 }
@@ -225,6 +260,16 @@ func (r *GormRepository) ReplaceSpecs(c context.Context, productID int64, specs 
 		var product dom.Product
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", productID).Take(&product).Error; err != nil {
 			return err
+		}
+		// A supplier-backed product owns one specification per upstream package, and
+		// those rows are rebuilt from the catalogue. Editing them by hand would fight
+		// the next sync, so the write is refused instead of silently overwritten.
+		var mapped int64
+		if err := tx.Table("product.upstream_products").Where("product_id = ?", productID).Count(&mapped).Error; err != nil {
+			return err
+		}
+		if mapped > 0 {
+			return fmt.Errorf("该商品规格由上游套餐同步生成，请在上游目录刷新，不要手工编辑")
 		}
 		spec := specs[0]
 		var existing dom.ProductSpec

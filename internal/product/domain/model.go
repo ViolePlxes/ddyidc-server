@@ -94,10 +94,17 @@ type ProductSpec struct {
 	DownstreamRate     string    `gorm:"column:downstream_rate" json:"downstreamRate"`
 	Stock              *int      `gorm:"column:stock" json:"stock"`
 	PriceMode          string    `gorm:"column:price_mode" json:"priceMode"`
-	Price              float64   `gorm:"column:price" json:"price"`
-	Sort               int       `gorm:"column:sort" json:"sort"`
-	CreatedAt          time.Time `gorm:"column:created_at" json:"createdAt"`
-	UpdatedAt          time.Time `gorm:"column:updated_at" json:"updatedAt"`
+	Price              float64   `gorm:"column:price;type:decimal(12,2)" json:"price"`
+	// PackageKey and UpstreamConfig exist only on supplier-backed specifications.
+	// UpstreamConfig holds the order options this specification pins
+	// ({"203":"1","301":"2004"}), so ordering a specification reproduces exactly the
+	// supplier package it was imported from. PackageKey is the supplier-side identity
+	// and stays stable across catalogue syncs.
+	PackageKey     string    `gorm:"column:package_key;size:64" json:"packageKey,omitempty"`
+	UpstreamConfig string    `gorm:"column:upstream_config;type:json" json:"upstreamConfig,omitempty"`
+	Sort           int       `gorm:"column:sort" json:"sort"`
+	CreatedAt      time.Time `gorm:"column:created_at" json:"createdAt"`
+	UpdatedAt      time.Time `gorm:"column:updated_at" json:"updatedAt"`
 }
 
 func (ProductSpec) TableName() string { return "product.product_specs" }

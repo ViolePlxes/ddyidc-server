@@ -150,6 +150,9 @@ func (s *Store) SyncProductWithSummary(key string) (result ChangeSummary, retErr
 			if e := ensurePublishedLocalProduct(tx, &v, detail, page); e != nil {
 				return e
 			}
+			if e := s.syncPackages(tx, v.SupplierID, v.UpstreamProductID, v.ProductID); e != nil {
+				return e
+			}
 		}
 		return tx.Table(v.TableName()).Where("id=?", key).Save(&v).Error
 	})

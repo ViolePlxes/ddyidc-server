@@ -206,6 +206,37 @@ type OptionalProvider interface {
 	GetOrderPage(productID int) (*OrderPage, error)
 }
 
+// PackageSpec is one package a supplier sells as a fixed shape: upstream, CPU and
+// memory are not free choices, only prebuilt combinations exist. Adapters that work
+// this way implement PackageProvider so the platform can publish every package as a
+// local product specification instead of flattening a whole catalogue into one.
+type PackageSpec struct {
+	// Key is the supplier-side identity of the package; it must stay stable across
+	// syncs so a local specification keeps pointing at the same package.
+	Key string `json:"key"`
+	// Name is the customer-facing label, e.g. "2 核 4 G".
+	Name string `json:"name"`
+	// VCPU and Memory map onto the local specification columns.
+	VCPU   int    `json:"vcpu"`
+	Memory string `json:"memory"`
+	// Model is the supplier's processor model name when it distinguishes packages.
+	Model string `json:"model,omitempty"`
+	// Price is the supplier's monthly list price for this package (cost basis).
+	Price float64 `json:"price"`
+	Cycle string  `json:"cycle,omitempty"`
+	// Config carries every order option this package pins, keyed by option ID, so a
+	// quote or a purchase can be rebuilt from the chosen specification alone.
+	Config map[string]string `json:"config"`
+}
+
+// PackageProvider is implemented by adapters whose catalogue is a list of packages.
+// Returning no packages is valid: the platform then keeps its previous behaviour of
+// one specification per product. The capability stays optional so an adapter that
+// genuinely sells free CPU and memory combinations is unaffected.
+type PackageProvider interface {
+	Packages(upstreamProductID int) ([]PackageSpec, error)
+}
+
 // BalanceProvider is implemented by finance suppliers that expose account
 // credit. Keeping it optional prevents non-finance adapters from inventing a
 // balance result.
