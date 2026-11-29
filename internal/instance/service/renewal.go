@@ -153,7 +153,7 @@ func (s *Service) renewalOptionsWith(ctx context.Context, customer, id int64, in
 	if !ok {
 		return nil, errors.New("此服务不支持在线续费")
 	}
-	quotes, e := rp.RenewalQuotes(parseHostID(h.UpstreamInstanceID))
+	quotes, e := hostRenewalQuotes(rp, h.UpstreamInstanceID)
 	if e != nil {
 		return nil, errors.New("读取续费报价失败，请稍后重试")
 	}
@@ -274,7 +274,7 @@ func (s *Service) CreateRenewalIntent(ctx context.Context, customer, id int64, c
 	// fresh server quote; payment still rechecks the order and actual amount.
 
 	p, _ := s.provider(h)
-	real, e := p.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+	real, e := hostDetail(p, h.UpstreamInstanceID)
 	if e != nil || real == nil || real.ID != h.UpstreamInstanceID || real.ExpiresAt == nil {
 		return nil, errors.New("实例到期信息未确认，不能创建续费订单")
 	}

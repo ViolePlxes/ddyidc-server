@@ -161,7 +161,7 @@ func (s *Service) syncSupplierReadItem(ctx context.Context, supplier, run string
 	}); !ok {
 		return errors.New("供应商尚未支持受控只读同步")
 	}
-	detail, e := p.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+	detail, e := hostDetail(p, h.UpstreamInstanceID)
 	if e != nil || detail == nil || detail.ID != h.UpstreamInstanceID {
 		return errors.New("供应商信息未确认，保留本地数据")
 	}

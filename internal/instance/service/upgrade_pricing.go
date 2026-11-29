@@ -86,7 +86,7 @@ func (s *Service) verifyUpgradeRetailRow(ctx context.Context, tx *gorm.DB, h *do
 	if w != "" {
 		return upgradequote.Basis{}, ErrUnsupported
 	}
-	real, e := p.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+	real, e := hostDetail(p, h.UpstreamInstanceID)
 	if e != nil {
 		return upgradequote.Basis{}, e
 	}

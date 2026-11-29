@@ -84,7 +84,7 @@ func (s *Service) ProvisionRenewal(ctx context.Context, customer, orderID int64,
 	}
 	// Expiry alone cannot prove this invoice was paid (an administrator or another
 	// order may have extended it). Only a persisted successful payment may settle.
-	detail, e := p.GetInstanceDetail(parseHostID(r.HostID))
+	detail, e := hostDetail(p, r.HostID)
 	if e != nil || detail == nil || detail.ID != r.HostID {
 		return true, errors.New("读取续费结果失败")
 	}
@@ -119,7 +119,7 @@ func (s *Service) ProvisionRenewal(ctx context.Context, customer, orderID int64,
 		if claim.RowsAffected != 1 {
 			return true, nil
 		}
-		quotes, e := rp.RenewalQuotes(parseHostID(r.HostID))
+		quotes, e := hostRenewalQuotes(rp, r.HostID)
 		valid := false
 		if e == nil {
 			for _, q := range quotes {
@@ -131,7 +131,7 @@ func (s *Service) ProvisionRenewal(ctx context.Context, customer, orderID int64,
 		if !valid {
 			return true, s.renewalUncertain(ctx, r.ID, "续费成本或周期变化，请人工核对")
 		}
-		invoice, actual, e := rp.CreateRenewalInvoice(parseHostID(r.HostID), r.Cycle, r.Duration)
+		invoice, actual, e := hostCreateRenewalInvoice(rp, r.HostID, r.Cycle, r.Duration)
 		if invoice != "" {
 			if err := s.db.WithContext(ctx).Model(&Renewal{}).Where("id=? AND state='creating'", r.ID).Update("invoice_id", invoice).Error; err != nil {
 				return true, err
@@ -179,7 +179,7 @@ func (s *Service) ProvisionRenewal(ctx context.Context, customer, orderID int64,
 		if persisted.RowsAffected != 1 {
 			return true, errors.New("续费状态已变更，请核对远端结果")
 		}
-		detail, e = p.GetInstanceDetail(parseHostID(r.HostID))
+		detail, e = hostDetail(p, r.HostID)
 		if e == nil && detail != nil && detail.ID == r.HostID && detail.ExpiresAt != nil && detail.ExpiresAt.After(r.BaseExpiry) {
 			return true, s.completeRenewal(ctx, r, *detail.ExpiresAt)
 		}

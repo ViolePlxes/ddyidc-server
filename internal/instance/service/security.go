@@ -246,7 +246,7 @@ func (s *Service) SecurityOperation(ctx context.Context, customer, id int64, in 
 	if !ok {
 		return ErrUnsupported
 	}
-	real, e := p.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+	real, e := hostDetail(p, h.UpstreamInstanceID)
 	if e != nil || real == nil || real.ID != h.UpstreamInstanceID {
 		return errors.New("实例信息未确认，请刷新后重试")
 	}

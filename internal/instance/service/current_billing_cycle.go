@@ -18,7 +18,7 @@ func (s *Service) CurrentBillingCycle(ctx context.Context, customer, id int64) (
 	if warning != "" {
 		return "", errors.New("当前续费周期暂不可用")
 	}
-	detail, err := p.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+	detail, err := hostDetail(p, h.UpstreamInstanceID)
 	if err != nil || detail == nil || detail.ID != h.UpstreamInstanceID || detail.BillingCycle == "" {
 		return "", errors.New("当前续费周期暂不可用")
 	}

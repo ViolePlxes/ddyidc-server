@@ -58,11 +58,11 @@ func (s *Service) Status(ctx context.Context, customerID, instanceID int64) (*St
 		view.Warning = w
 		return view, nil
 	}
-	raw, err := p.GetInstanceStatus(parseHostID(h.UpstreamInstanceID))
+	raw, err := hostStatus(p, h.UpstreamInstanceID)
 	if err != nil || raw == "" {
 		// Deleted/suspended hosts may no longer have a working power endpoint.
 		// Only a matching, explicit lifecycle result may replace the old snapshot.
-		detail, detailErr := p.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+		detail, detailErr := hostDetail(p, h.UpstreamInstanceID)
 		raw = unavailableLifecycle(detail, h.UpstreamInstanceID)
 		// A host that is still provisioning (Pending) has no power state yet;
 		// use its lifecycle so the list stops showing it as running.

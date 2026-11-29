@@ -73,7 +73,7 @@ func (s *Service) verifyRenewalPayment(ctx context.Context, customer, orderID in
 	if warning != "" {
 		return ctx, renewalquote.Unverified()
 	}
-	remote, readErr := provider.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+	remote, readErr := hostDetail(provider, h.UpstreamInstanceID)
 	var mapped int64
 	if readErr != nil || remote == nil || remote.ID != h.UpstreamInstanceID || remote.ProductID == "" {
 		return ctx, renewalquote.Unverified()

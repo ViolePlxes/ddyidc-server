@@ -177,12 +177,16 @@ type DetailView struct {
 
 // HideProcurement removes supplier-side order identifiers and the procurement
 // amount from a customer-facing detail. FirstPayment is what the platform paid
-// the supplier, never a customer price, and must not reach the console.
+// the supplier, never a customer price, and must not reach the console. The
+// upstream instance identifier belongs to the same class: it is the supplier's own
+// key, it can carry that supplier's naming pattern, and no customer view renders
+// it (operators keep it in the admin views).
 func (v *DetailView) HideProcurement() {
 	v.FirstPayment = ""
 	v.UpstreamOrderID = ""
 	v.UpstreamOrderNo = ""
 	v.InvoiceID = ""
+	v.UpstreamInstanceID = ""
 }
 
 type ImageItem struct {
@@ -428,7 +432,7 @@ func (s *Service) Detail(ctx context.Context, customerID, instanceID int64) (*De
 		result.Warning = warning
 		return result, nil
 	}
-	detail, err := upstream.GetInstanceDetail(parseHostID(host.UpstreamInstanceID))
+	detail, err := hostDetail(upstream, host.UpstreamInstanceID)
 	if err != nil || detail == nil || detail.ID != host.UpstreamInstanceID {
 		result.Warning = "实时信息暂时不可用，当前显示已保存的信息，请稍后重试"
 		return result, nil
@@ -450,7 +454,7 @@ func (s *Service) Detail(ctx context.Context, customerID, instanceID int64) (*De
 			result.BillingCycle = ""
 			result.Warning = "该计费周期已关闭，请在续费时选择其他周期"
 		} else if renewalProvider, ok := upstream.(contracts.RenewalProvider); ok {
-			quotes, quoteErr := renewalProvider.RenewalQuotes(parseHostID(host.UpstreamInstanceID))
+			quotes, quoteErr := hostRenewalQuotes(renewalProvider, host.UpstreamInstanceID)
 			var pricing struct{ Rate string }
 			priceErr := s.db.WithContext(ctx).Raw("SELECT rate FROM common.suppliers WHERE id=?", host.UpstreamProviderID).Scan(&pricing).Error
 			if quoteErr == nil && priceErr == nil {
@@ -645,7 +649,7 @@ func (s *Service) Monitor(ctx context.Context, customerID, instanceID int64, sta
 	if warning != "" {
 		return &contracts.InstanceMonitor{Available: false, Message: warning}, nil
 	}
-	monitor, err := upstream.GetInstanceMonitor(parseHostID(host.UpstreamInstanceID), start, end)
+	monitor, err := hostMonitor(upstream, host.UpstreamInstanceID, start, end)
 	if err != nil {
 		return &contracts.InstanceMonitor{Available: false, Message: "监控数据暂时不可用，请稍后重试"}, nil
 	}
@@ -744,7 +748,7 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 		return nil, fmt.Errorf("%w: %s", ErrUnsupported, warning)
 	}
 	if in.Action == "hard_stop" || in.Action == "hard_reboot" || in.Action == "rescue" || in.Action == "exit_rescue" {
-		detail, err := upstream.GetInstanceDetail(parseHostID(host.UpstreamInstanceID))
+		detail, err := hostDetail(upstream, host.UpstreamInstanceID)
 		if err != nil || detail == nil || detail.ID != host.UpstreamInstanceID {
 			return nil, errors.New("实例能力未确认，请刷新后重试")
 		}
@@ -766,7 +770,7 @@ func (s *Service) Action(ctx context.Context, customerID, instanceID int64, in A
 	var result *contracts.InstanceActionResult
 	execute := func() error {
 		var actionErr error
-		result, actionErr = upstream.ExecuteInstanceAction(parseHostID(host.UpstreamInstanceID), contracts.InstanceActionInput{Action: in.Action, Password: in.Password, ImageID: in.ImageID, Port: in.Port, FormatDataDisk: in.FormatDataDisk, RescueSystem: in.RescueSystem, Force: in.Force})
+		result, actionErr = hostAction(upstream, host.UpstreamInstanceID, contracts.InstanceActionInput{Action: in.Action, Password: in.Password, ImageID: in.ImageID, Port: in.Port, FormatDataDisk: in.FormatDataDisk, RescueSystem: in.RescueSystem, Force: in.Force})
 		return actionErr
 	}
 	if s.db != nil {
@@ -907,7 +911,7 @@ func (s *Service) CreateRemoteUpstream(ctx context.Context, instanceID, customer
 			}
 		}
 		var e error
-		result, e = upstream.ExecuteInstanceAction(parseHostID(host.UpstreamInstanceID), contracts.InstanceActionInput{Action: "remote"})
+		result, e = hostAction(upstream, host.UpstreamInstanceID, contracts.InstanceActionInput{Action: "remote"})
 		return e
 	}
 	if s.db != nil {

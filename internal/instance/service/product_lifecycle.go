@@ -148,7 +148,7 @@ func (s *Service) autoRenewOnce(ctx context.Context, h dom.Host, cycle string) {
 		if warning != "" {
 			err = errors.New("服务配置不可用")
 		} else {
-			real, e := provider.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+			real, e := hostDetail(provider, h.UpstreamInstanceID)
 			if e != nil || real == nil || real.ID != h.UpstreamInstanceID || real.ExpiresAt == nil || !real.ExpiresAt.Equal(*h.ExpiresAt) || !real.ExpiresAt.After(time.Now()) || real.ExpiresAt.After(time.Now().Add(24*time.Hour)) {
 				err = errors.New("真实到期时间不在自动续费窗口")
 			}
@@ -244,7 +244,7 @@ func (s *Service) expirySyncTick(ctx context.Context) {
 			if warning != "" {
 				return errors.New("服务配置不可用")
 			}
-			real, err := p.GetInstanceDetail(parseHostID(h.UpstreamInstanceID))
+			real, err := hostDetail(p, h.UpstreamInstanceID)
 			if err != nil || real == nil || real.ID != h.UpstreamInstanceID {
 				return errors.New("到期状态核验失败")
 			}
@@ -256,7 +256,7 @@ func (s *Service) expirySyncTick(ctx context.Context) {
 			if power == "" {
 				power = normalizePower(real.PowerStatus)
 				if power == "" || power == "unknown" {
-					raw, e := p.GetInstanceStatus(parseHostID(h.UpstreamInstanceID))
+					raw, e := hostStatus(p, h.UpstreamInstanceID)
 					if e != nil {
 						return errors.New("到期电源状态核验失败")
 					}

@@ -94,7 +94,7 @@ func (s *Service) UpgradePlans(ctx context.Context, customer, id int64) ([]Upgra
 	if e != nil {
 		return nil, e
 	}
-	real, e := provider.GetInstanceDetail(parseHostID(host.UpstreamInstanceID))
+	real, e := hostDetail(provider, host.UpstreamInstanceID)
 	if e != nil {
 		return nil, e
 	}
@@ -221,7 +221,7 @@ func (s *Service) QuoteUpgrade(ctx context.Context, customer, id int64, in Upgra
 		if !ok {
 			return ErrUnsupported
 		}
-		real, e := provider.GetInstanceDetail(parseHostID(host.UpstreamInstanceID))
+		real, e := hostDetail(provider, host.UpstreamInstanceID)
 		if e != nil || real == nil || real.ID != host.UpstreamInstanceID || unavailableLifecycle(real, host.UpstreamInstanceID) != "" {
 			return ErrUnsupported
 		}
@@ -406,7 +406,7 @@ func (s *Service) ProvisionUpgrade(ctx context.Context, customer, orderID int64,
 		return true, ErrUnsupported
 	}
 	if row.State == "verifying" {
-		detail, e := provider.GetInstanceDetail(parseHostID(row.HostID))
+		detail, e := hostDetail(provider, row.HostID)
 		if e == nil && detail != nil && detail.ID == row.HostID && detail.ProductID == row.RemoteProductID {
 			return true, s.completeUpgrade(ctx, row, detail)
 		}
@@ -424,7 +424,7 @@ func (s *Service) ProvisionUpgrade(ctx context.Context, customer, orderID int64,
 		if e != nil || !confirmed {
 			return true, errors.New("升级付款尚未确认，禁止重复付款")
 		}
-		detail, e := provider.GetInstanceDetail(parseHostID(row.HostID))
+		detail, e := hostDetail(provider, row.HostID)
 		if e != nil || detail == nil || detail.ID != row.HostID || detail.ProductID != row.RemoteProductID {
 			return true, errors.New("升级配置尚未确认")
 		}
@@ -441,7 +441,7 @@ func (s *Service) ProvisionUpgrade(ctx context.Context, customer, orderID int64,
 	if row.State != "unpaid" {
 		return true, errors.New("升级结果待核对，禁止重复创建账单或付款")
 	}
-	real, readErr := provider.GetInstanceDetail(parseHostID(row.HostID))
+	real, readErr := hostDetail(provider, row.HostID)
 	if readErr != nil {
 		return true, readErr
 	}
@@ -495,7 +495,7 @@ func (s *Service) ProvisionUpgrade(ctx context.Context, customer, orderID int64,
 	}
 	row.State = "verifying"
 	row.InvoiceID = invoice
-	detail, e := provider.GetInstanceDetail(parseHostID(row.HostID))
+	detail, e := hostDetail(provider, row.HostID)
 	if e != nil || detail == nil || detail.ID != row.HostID || detail.ProductID != row.RemoteProductID {
 		return true, errors.New("已支付，等待配置变更完成")
 	}

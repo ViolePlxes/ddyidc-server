@@ -43,7 +43,7 @@ func (s *Service) ReconcileRenewal(ctx context.Context, id, admin int64, ip, rea
 	if warning != "" {
 		return tasks.ErrReconcile
 	}
-	detail, err := provider.GetInstanceDetail(parseHostID(before.HostID))
+	detail, err := hostDetail(provider, before.HostID)
 	if err != nil || detail == nil || detail.ID != before.HostID || detail.ExpiresAt == nil || !detail.ExpiresAt.After(before.BaseExpiry) {
 		return tasks.ErrReconcile
 	}

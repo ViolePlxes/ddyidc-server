@@ -33,7 +33,7 @@ func (s *Service) InspectTodoFacts(ctx context.Context, customer, id int64) (*To
 	if warning != "" || host.UpstreamProviderID == nil {
 		return nil, errors.New("服务连接尚未配置，无法核对实际结果")
 	}
-	detail, e := p.GetInstanceDetail(parseHostID(host.UpstreamInstanceID))
+	detail, e := hostDetail(p, host.UpstreamInstanceID)
 	if e != nil || detail == nil || detail.ID != host.UpstreamInstanceID {
 		return nil, errors.New("实际服务状态暂不可核实")
 	}
