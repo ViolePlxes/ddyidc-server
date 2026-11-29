@@ -78,5 +78,9 @@
   "073_supplier_rate_limit.sql": {
     "sha256": "9d5b994d4efc0a7798eb4268a258f959345b0591cc35359a1ddb6572a51aef13",
     "rollbackCompatible": true
+  },
+  "074_product_spec_packages.sql": {
+    "sha256": "47943c167425b38384767311fab5f325c3e0167e4132ae6438402cc2e44a4a8c",
+    "rollbackCompatible": true
   }
 }
