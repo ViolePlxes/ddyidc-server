@@ -26,7 +26,10 @@ type SupplierSnapshotInfo struct {
 type Supplier struct {
 	LastSyncedAt int64                 `gorm:"-" json:"lastSyncedAt"`
 	SnapshotSync *SupplierSnapshotInfo `gorm:"-" json:"snapshotSync,omitempty"`
-	ID           string                `gorm:"column:id;primaryKey;type:bigint unsigned" json:"id"`
+	// Packages reports that this adapter sells fixed packages and can be connected one
+	// product per package. Filled by the service for the admin UI, never persisted.
+	Packages bool   `gorm:"-" json:"packages"`
+	ID       string `gorm:"column:id;primaryKey;type:bigint unsigned" json:"id"`
 	Name         string                `gorm:"column:name;size:100;not null" json:"name"`
 	Type         string                `gorm:"column:type;size:20;not null" json:"type"`
 	URL          string                `gorm:"column:url;size:255;not null" json:"url"`

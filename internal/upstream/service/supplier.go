@@ -8,6 +8,7 @@ import (
 
 	"ddyidc/internal/upstream/model"
 	"ddyidc/internal/upstream/provider"
+	"ddyidc/internal/upstream/provider/contracts"
 	"gorm.io/gorm"
 )
 
@@ -137,7 +138,20 @@ func (s *Store) ListSuppliers() (out []model.Supplier) {
 		out[i] = sanitizeSupplier(out[i])
 	}
 	s.attachSupplierSnapshots(out)
+	s.attachPackageCapability(out)
 	return
+}
+
+// attachPackageCapability tells the admin UI whether a supplier can be connected one
+// product per package. Only adapters with a fixed package catalogue answer yes.
+func (s *Store) attachPackageCapability(suppliers []model.Supplier) {
+	for index := range suppliers {
+		provider, err := s.ProviderFor(suppliers[index].ID)
+		if err != nil {
+			continue
+		}
+		_, suppliers[index].Packages = provider.(contracts.PackageProvider)
+	}
 }
 func (s *Store) GetSupplier(key string) (model.Supplier, error) {
 	if s.isMemory() {

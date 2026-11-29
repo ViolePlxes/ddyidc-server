@@ -54,10 +54,18 @@ func (h *Handler) connectProducts(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SupplierID string                 `json:"supplierId"`
 		GroupID    string                 `json:"groupId"`
+		Mode       string                 `json:"mode"`
 		Items      []service.ProductInput `json:"items"`
 	}
 	if e := decode(r, &in); e != nil {
 		respond(w, nil, e)
+		return
+	}
+	// "package" publishes one local product per supplier package; adapters without a
+	// package catalogue keep the line-level connect untouched.
+	if in.Mode == "package" {
+		v, e := h.Store.ConnectPackages(in.SupplierID, in.GroupID, in.Items)
+		respond(w, map[string]interface{}{"items": v, "count": len(v)}, e)
 		return
 	}
 	v, e := h.Store.ConnectProducts(in.SupplierID, in.GroupID, in.Items)

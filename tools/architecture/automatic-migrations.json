@@ -82,5 +82,9 @@
   "074_product_spec_packages.sql": {
     "sha256": "47943c167425b38384767311fab5f325c3e0167e4132ae6438402cc2e44a4a8c",
     "rollbackCompatible": true
+  },
+  "075_upstream_package_mappings.sql": {
+    "sha256": "f2e53a2650ced6300d34aeaf06a4b81b4c41aab6cbd36d157bcace127807e31f",
+    "rollbackCompatible": true
   }
 }

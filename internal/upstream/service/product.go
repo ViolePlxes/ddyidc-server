@@ -33,6 +33,15 @@ type ProductInput struct {
 	PriceBasis         string  `json:"priceBasis"`
 	Mode               string  `json:"mode"`
 	AutoSetup          bool    `json:"autoSetup"`
+	// Package fields are set only when one supplier product is published as one local
+	// product per package. An empty PackageKey keeps the line-level behaviour.
+	PackageKey    string            `json:"packageKey,omitempty"`
+	PackageName   string            `json:"packageName,omitempty"`
+	PackagePrice  float64           `json:"packagePrice,omitempty"`
+	PackageVCPU   int               `json:"packageVcpu,omitempty"`
+	PackageMemory string            `json:"packageMemory,omitempty"`
+	PackageModel  string            `json:"packageModel,omitempty"`
+	PackageConfig map[string]string `json:"packageConfig,omitempty"`
 }
 
 func CalculatePrice(upstream, rate float64, profitType int, profit float64) float64 {
@@ -158,7 +167,14 @@ func (s *Store) AddProduct(in ProductInput) (model.UpstreamProduct, error) {
 	if in.PriceBasis == "" {
 		in.PriceBasis = "upstream"
 	}
-	v := model.UpstreamProduct{SupplierID: in.SupplierID, UpstreamProductID: in.UpstreamProductID, Name: in.Name, Description: in.Description, ProductGroupID: in.ProductGroupID, ProfitType: in.ProfitType, ProfitValue: in.ProfitValue, RenewProfitType: in.RenewProfitType, RenewProfitValue: in.RenewProfitValue, UpgradeProfitType: in.UpgradeProfitType, UpgradeProfitValue: in.UpgradeProfitValue, AutoSetup: in.AutoSetup, Mode: in.Mode, PriceBasis: in.PriceBasis, UpstreamPrice: detail.Price, Price: CalculatePrice(detail.Price, supplier.Rate, in.ProfitType, in.ProfitValue), Cycle: detail.Cycle, PayType: detail.PayType}
+	// A package mapping prices one supplier package instead of the whole line, so the
+	// cost basis is the package's own monthly list price.
+	upstreamPrice := detail.Price
+	packageMode := strings.TrimSpace(in.PackageKey) != ""
+	if packageMode {
+		upstreamPrice = in.PackagePrice
+	}
+	v := model.UpstreamProduct{PackageKey: strings.TrimSpace(in.PackageKey), SupplierID: in.SupplierID, UpstreamProductID: in.UpstreamProductID, Name: in.Name, Description: in.Description, ProductGroupID: in.ProductGroupID, ProfitType: in.ProfitType, ProfitValue: in.ProfitValue, RenewProfitType: in.RenewProfitType, RenewProfitValue: in.RenewProfitValue, UpgradeProfitType: in.UpgradeProfitType, UpgradeProfitValue: in.UpgradeProfitValue, AutoSetup: in.AutoSetup, Mode: in.Mode, PriceBasis: in.PriceBasis, UpstreamPrice: upstreamPrice, Price: CalculatePrice(upstreamPrice, supplier.Rate, in.ProfitType, in.ProfitValue), Cycle: detail.Cycle, PayType: detail.PayType}
 	if s.isMemory() {
 		s.mu.Lock()
 		v.ID = id()
@@ -172,7 +188,7 @@ func (s *Store) AddProduct(in ProductInput) (model.UpstreamProduct, error) {
 				return err
 			}
 			var existing model.UpstreamProduct
-			findErr := tx.Table(v.TableName()).Where("supplier_id = ? AND upstream_product_id = ?", in.SupplierID, in.UpstreamProductID).First(&existing).Error
+			findErr := tx.Table(v.TableName()).Where("supplier_id = ? AND upstream_product_id = ? AND COALESCE(package_key,'') = ?", in.SupplierID, in.UpstreamProductID, v.PackageKey).First(&existing).Error
 			if findErr == nil {
 				v.ID = existing.ID
 				v.ProductID = existing.ProductID
@@ -183,7 +199,14 @@ func (s *Store) AddProduct(in ProductInput) (model.UpstreamProduct, error) {
 			if e := ensurePublishedLocalProduct(tx, &v, detail, page); e != nil {
 				return e
 			}
-			if e := s.syncPackages(tx, in.SupplierID, in.UpstreamProductID, v.ProductID); e != nil {
+			// A package mapping owns exactly one specification: the package it was
+			// created from. A line mapping keeps publishing every package as one
+			// specification of the single product.
+			if packageMode {
+				if e := s.savePackageSpec(tx, v.ProductID, in); e != nil {
+					return e
+				}
+			} else if e := s.syncPackages(tx, in.SupplierID, in.UpstreamProductID, v.ProductID); e != nil {
 				return e
 			}
 			if findErr == nil {
@@ -422,6 +445,121 @@ func packageSpecRows(packages []contracts.PackageSpec) []productdomain.ProductSp
 		})
 	}
 	return rows
+}
+
+// savePackageSpec gives a package mapping its single local specification, carrying the
+// option values that package pins.
+func (s *Store) savePackageSpec(tx *gorm.DB, localProductID string, in ProductInput) error {
+	productID, err := strconv.ParseInt(strings.TrimSpace(localProductID), 10, 64)
+	if err != nil || productID <= 0 {
+		return nil
+	}
+	raw, err := json.Marshal(in.PackageConfig)
+	if err != nil {
+		return err
+	}
+	name := strings.TrimSpace(in.PackageName)
+	if name == "" {
+		name = strings.TrimSpace(in.Name)
+	}
+	spec := productdomain.ProductSpec{
+		Name:           name,
+		VCPU:           in.PackageVCPU,
+		Memory:         in.PackageMemory,
+		ProcessorModel: in.PackageModel,
+		PriceMode:      "upstream",
+		Price:          in.PackagePrice,
+		PackageKey:     strings.TrimSpace(in.PackageKey),
+		UpstreamConfig: string(raw),
+	}
+	return specification.SavePackages(tx, productID, []productdomain.ProductSpec{spec})
+}
+
+// ensureLineGroup returns (creating when needed) the second-level product group that
+// holds one line's package products.
+func (s *Store) ensureLineGroup(parentGroupID, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return parentGroupID, nil
+	}
+	parentID, _ := strconv.ParseInt(strings.TrimSpace(parentGroupID), 10, 64)
+	var existing productdomain.ProductGroup
+	err := s.db.Table(existing.TableName()).Where("parent_id = ? AND name = ?", parentID, name).Take(&existing).Error
+	if err == nil {
+		return strconv.FormatInt(existing.ID, 10), nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", err
+	}
+	group := productdomain.ProductGroup{ParentID: parentID, Name: name, Status: 1}
+	if err := s.db.Table(group.TableName()).Create(&group).Error; err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(group.ID, 10), nil
+}
+
+// ConnectPackages publishes one local product per supplier package, each under a
+// second-level group named after the line. Only adapters that publish fixed packages
+// take this path; everything else keeps the line-level connect.
+func (s *Store) ConnectPackages(supplierID, groupID string, items []ProductInput) ([]model.UpstreamProduct, error) {
+	if strings.TrimSpace(supplierID) == "" {
+		return nil, fmt.Errorf("请选择供应商")
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("请选择要对接的上游商品")
+	}
+	provider, err := s.catalogueProvider(supplierID)
+	if err != nil {
+		return nil, err
+	}
+	catalogue, ok := provider.(contracts.PackageProvider)
+	if !ok {
+		return nil, fmt.Errorf("该供应商不支持按套餐对接")
+	}
+	results := make([]model.UpstreamProduct, 0, len(items))
+	for _, item := range items {
+		packages, err := catalogue.Packages(item.UpstreamProductID)
+		if err != nil {
+			return results, err
+		}
+		if len(packages) == 0 {
+			return results, fmt.Errorf("该商品暂无可对接的套餐")
+		}
+		lineName := strings.TrimSpace(item.Name)
+		if lineName == "" {
+			if detail, detailErr := provider.GetProductDetail(item.UpstreamProductID); detailErr == nil && detail != nil {
+				lineName = detail.Name
+			}
+		}
+		lineGroup, err := s.ensureLineGroup(groupID, lineName)
+		if err != nil {
+			return results, err
+		}
+		for _, spec := range packages {
+			input := ProductInput{
+				SupplierID:        supplierID,
+				UpstreamProductID: item.UpstreamProductID,
+				Name:              strings.TrimSpace(lineName + " · " + spec.Name),
+				GroupID:           lineGroup,
+				ProductGroupID:    lineGroup,
+				Mode:              "sync",
+				PriceBasis:        "upstream",
+				PackageKey:        spec.Key,
+				PackageName:       spec.Name,
+				PackagePrice:      spec.Price,
+				PackageVCPU:       spec.VCPU,
+				PackageMemory:     spec.Memory,
+				PackageModel:      spec.Model,
+				PackageConfig:     spec.Config,
+			}
+			created, err := s.AddProduct(input)
+			if err != nil {
+				return results, fmt.Errorf("对接套餐 %s 失败: %w", spec.Name, err)
+			}
+			results = append(results, created)
+		}
+	}
+	return results, nil
 }
 
 func ensurePublishedLocalProduct(tx *gorm.DB, mapping *model.UpstreamProduct, detail *contracts.UpstreamProductDetail, pages ...*contracts.OrderPage) error {

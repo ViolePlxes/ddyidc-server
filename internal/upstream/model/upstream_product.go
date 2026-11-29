@@ -16,6 +16,7 @@ type UpstreamProduct struct {
 	Name               string  `gorm:"column:name;size:200;not null" json:"name"`
 	Description        string  `gorm:"column:description;type:text" json:"description"`
 	ProductGroupID     string  `gorm:"column:product_group_id;type:bigint unsigned" json:"productGroupId"`
+	PackageKey         string  `gorm:"column:package_key;size:64" json:"packageKey,omitempty"`
 	ProfitType         int     `gorm:"column:profit_type;not null" json:"profitType"`
 	ProfitValue        float64 `gorm:"column:profit_value;type:decimal(10,2);not null" json:"profitValue"`
 	RenewProfitType    int     `gorm:"column:renew_profit_type;not null" json:"renewProfitType"`
