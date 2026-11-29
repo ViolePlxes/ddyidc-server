@@ -4,6 +4,7 @@ import (
 	"ddyidc/internal/upstream/provider/contracts"
 	"ddyidc/internal/upstream/provider/custom"
 	"ddyidc/internal/upstream/provider/finance"
+	"ddyidc/internal/upstream/provider/kkidc"
 	"ddyidc/internal/upstream/provider/west"
 	"ddyidc/internal/upstream/provider/whmcs"
 	"ddyidc/internal/upstream/provider/zjmf"
@@ -55,6 +56,38 @@ func NewProviderFactory() *ProviderFactory {
 		Constructors: map[string]Constructor{
 			"west":      func(s contracts.Supplier) contracts.Provider { return west.New(s) },
 			"westcloud": func(s contracts.Supplier) contracts.Provider { return west.New(s) },
+		},
+	})
+	// kkidc (快快云) elastic cloud servers. Catalogue, configuration, quotation,
+	// instance management and purchase are implemented; purchase was verified on a
+	// real account on 2026-11-29 (one monthly 1C1G machine, quoted 19.00 = charged
+	// 19.00, every action exercised). Renewal stays pending verification because the
+	// charged renew was never executed (account balance), and destroy stays closed
+	// because the vendor answers the refund endpoint with a permission error.
+	// Evidence: docs/kkidc-cloud-provider-20261129.md and
+	// deploy-notes/kkidc-trial-provision-20261129.md.
+	must(ModuleRegistration{
+		Manifest: Module{
+			ID: "kkidc", Name: "对接快快云", Version: "1.0.0", ContractVersion: 1,
+			Description: "快快云弹性云服务器代理接口：目录、配置器、询价、开通（已真机验证）、实例管理、续费询价；续费实扣与退货权限待上游确认",
+			Capabilities: map[string]string{
+				"catalog":       "implemented",
+				"configuration": "implemented",
+				"quote":         "implemented",
+				"purchase":      "implemented",
+				"renewal":       "pending_verification",
+				"instance":      "implemented",
+				"remote":        "implemented",
+				"webhook":       "unsupported",
+			},
+			ConfigFields: []ModuleConfigField{
+				{Name: "url", Label: "接口地址", Required: true},
+				{Name: "token", Label: "访问密钥（Identity）", Secret: true, Required: true},
+				{Name: "secret", Label: "安全密钥（签名密钥，32 位）", Secret: true, Required: true},
+			},
+		},
+		Constructors: map[string]Constructor{
+			"kkidc": func(s contracts.Supplier) contracts.Provider { return kkidc.New(s) },
 		},
 	})
 	f, err := BuildProviderFactory(registrations, nil, nil)
