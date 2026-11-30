@@ -50,23 +50,27 @@ var capabilities = contracts.InstanceCapabilities{
 // instanceInfo mirrors 5.4.3. `memory` is documented in G but observed in MB, so
 // the value is normalised before it reaches the instance page.
 type instanceInfo struct {
-	InstanceID        string  `json:"instance_id"`
-	IP                string  `json:"ip"`
-	IntranetIP        string  `json:"intranet_ip"`
-	IPv6              string  `json:"ipv6"`
-	SecurityGroupName string  `json:"security_group_name"`
-	Username          string  `json:"username"`
-	Pwd               string  `json:"pwd"`
-	SystemName        string  `json:"system_name"`
-	EndTime           string  `json:"end_time"`
-	VPCIdentity       string  `json:"vpc_identity"`
-	Status            flexInt `json:"status"`
-	CPUNum            flexInt `json:"cpu_num"`
-	Memory            flexInt `json:"memory"`
-	Bandwidth         flexInt `json:"bandwidth"`
-	Protect           flexInt `json:"protect"`
-	SecurityGroupID   flexInt `json:"security_group_id"`
-	Disks             []struct {
+	InstanceID        string `json:"instance_id"`
+	IP                string `json:"ip"`
+	IntranetIP        string `json:"intranet_ip"`
+	IPv6              string `json:"ipv6"`
+	SecurityGroupName string `json:"security_group_name"`
+	Username          string `json:"username"`
+	Pwd               string `json:"pwd"`
+	SystemName        string `json:"system_name"`
+	EndTime           string `json:"end_time"`
+	VPCIdentity       string `json:"vpc_identity"`
+	// LineID is the supplier product (a line) this instance belongs to. The platform
+	// checks it when an administrator imports an already-provisioned machine, so an
+	// invented instance id cannot be attached to the wrong local product.
+	LineID          flexInt `json:"line_id"`
+	Status          flexInt `json:"status"`
+	CPUNum          flexInt `json:"cpu_num"`
+	Memory          flexInt `json:"memory"`
+	Bandwidth       flexInt `json:"bandwidth"`
+	Protect         flexInt `json:"protect"`
+	SecurityGroupID flexInt `json:"security_group_id"`
+	Disks           []struct {
 		DiskIdentity string  `json:"disk_identity"`
 		DiskProperty flexInt `json:"disk_property"`
 		DiskType     flexInt `json:"disk_type"`
@@ -185,6 +189,11 @@ func (p *Provider) GetInstanceDetailByID(instanceID string) (*contracts.Instance
 		Config:      []contracts.InstanceConfig{},
 		IPs:         []contracts.InstanceIP{},
 		ClientAreas: []contracts.InstanceClientArea{},
+	}
+	// The supplier reports the line, so an administrator importing an already-provisioned
+	// machine gets the product check the platform performs before saving the binding.
+	if lineID := info.LineID.Int(); lineID > 0 {
+		detail.ProductID = strconv.Itoa(lineID)
 	}
 	// The vendor hands back the instance password AES encrypted with the account
 	// secret, which is the only way this adapter can show a readable password.

@@ -29,9 +29,10 @@ func (h *handler) importInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	product, e := strconv.ParseInt(in.ProductID, 10, 64)
-	host, hostErr := strconv.ParseInt(in.UpstreamInstanceID, 10, 64)
-	if e != nil || hostErr != nil || product <= 0 || host <= 0 {
-		writeError(w, 400, "产品 ID 和上游实例 ID 必须为正整数")
+	// The instance id is validated by the service: suppliers are free to print either a
+	// number or a prefixed identifier, so the handler must not assume digits.
+	if e != nil || product <= 0 {
+		writeError(w, 400, "商品 ID 无效")
 		return
 	}
 	result, e := h.service.Import(r.Context(), customerID, in)

@@ -80,9 +80,11 @@ func (s *Service) Edit(ctx context.Context, customerID, id int64, in EditInput) 
 		updates[key] = t
 	}
 	if in.UpstreamInstanceID != nil {
-		target, e := strconv.ParseInt(*in.UpstreamInstanceID, 10, 64)
-		if e != nil || target <= 0 {
-			return errors.New("实例编号必须为正整数")
+		// Non-numeric supplier identifiers are legitimate (kkidc prints "kk-…"); the
+		// adapter bridge resolves whichever shape the supplier uses.
+		target := strings.TrimSpace(*in.UpstreamInstanceID)
+		if !validInstanceIdentity(target) {
+			return errors.New("实例编号无效")
 		}
 		// An administrator can repair an empty/stale old binding. Resolve by
 		// the fixed supplier, never by the old instance or product identity.
@@ -113,11 +115,11 @@ func (s *Service) Edit(ctx context.Context, customerID, id int64, in EditInput) 
 		}); ok {
 			p = scoped.WithInstanceContext(ctx)
 		}
-		detail, e := p.GetInstanceDetail(target)
+		detail, e := hostDetail(p, target)
 		if e != nil {
 			return errors.New("读取实例失败，未修改绑定")
 		}
-		if detail == nil || detail.ID != strconv.FormatInt(target, 10) {
+		if detail == nil || strings.TrimSpace(detail.ID) != target {
 			return errors.New("实例身份不匹配")
 		}
 		productID, err := strconv.Atoi(detail.ProductID)

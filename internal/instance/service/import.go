@@ -35,8 +35,10 @@ func (s *Service) Import(ctx context.Context, customerID int64, in ImportInput) 
 	if e != nil || productID <= 0 {
 		return nil, errors.New("请选择已对接产品")
 	}
-	hostID, e := strconv.ParseInt(in.UpstreamInstanceID, 10, 64)
-	if e != nil || hostID <= 0 {
+	// A supplier instance id is not required to be numeric: kkidc prints identifiers
+	// such as "kk-3f…", and the adapter bridge (hostDetail) resolves either shape.
+	instanceID := strings.TrimSpace(in.UpstreamInstanceID)
+	if !validInstanceIdentity(instanceID) {
 		return nil, errors.New("请输入有效的实例编号（不是商品 ID）")
 	}
 	r, ok := s.repo.(repo.ImportRepository)
@@ -67,11 +69,11 @@ func (s *Service) Import(ctx context.Context, customerID int64, in ImportInput) 
 	if !ok {
 		return nil, ErrUnsupported
 	}
-	detail, e := upstream.GetInstanceDetail(hostID)
+	detail, e := hostDetail(upstream, instanceID)
 	if e != nil {
 		return nil, fmt.Errorf("读取实例信息失败：%w", e)
 	}
-	if detail == nil || detail.ID != strconv.FormatInt(hostID, 10) {
+	if detail == nil || strings.TrimSpace(detail.ID) != instanceID {
 		return nil, errors.New("实例信息校验未通过，未保存")
 	}
 	if detail.ProductID != strconv.FormatInt(product.UpstreamProductID, 10) {
@@ -82,7 +84,7 @@ func (s *Service) Import(ctx context.Context, customerID int64, in ImportInput) 
 	// come from the order history; ask the supplier while the operator waits and
 	// store it, otherwise the console keeps showing "未同步" for the fee.
 	if rp, ok := p.(contracts.RenewalProvider); ok {
-		if quotes, quoteErr := rp.RenewalQuotes(hostID); quoteErr == nil {
+		if quotes, quoteErr := hostRenewalQuotes(rp, instanceID); quoteErr == nil {
 			applyRenewalQuoteToSnapshot(snapshot, quotes, detail.BillingCycle)
 		}
 	}

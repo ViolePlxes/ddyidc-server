@@ -214,7 +214,7 @@ func (s *Service) AdminSyncResult(ctx context.Context, a AdminAccess, id int64) 
 var adminConfigAllowed = map[string]bool{"cpu": true, "memory": true, "system_disk": true, "data_disk": true, "bandwidth": true, "region": true, "data_center": true, "network": true, "defense": true}
 
 func safeSyncFields(h *dom.Host, detail *contracts.InstanceDetail, now time.Time) (map[string]any, error) {
-	if detail == nil || detail.ID != h.UpstreamInstanceID {
+	if detail == nil || strings.TrimSpace(detail.ID) != strings.TrimSpace(h.UpstreamInstanceID) {
 		return nil, errors.New("供应商资源身份不匹配")
 	}
 	fields := map[string]any{"last_synced_at": now, "updated_at": now}
@@ -297,8 +297,8 @@ func (s *Service) syncAdminItemLocked(ctx context.Context, t AdminSyncTask, item
 	if e != nil || h.OwnershipVersion != version {
 		return errors.New("归属已变化，未请求供应商")
 	}
-	remote, e := strconv.ParseInt(h.UpstreamInstanceID, 10, 64)
-	if e != nil || remote <= 0 {
+	remote := strings.TrimSpace(h.UpstreamInstanceID)
+	if !validInstanceIdentity(remote) {
 		return errors.New("实例未绑定有效供应商资源")
 	}
 	p, w := s.provider(h)
@@ -312,11 +312,11 @@ func (s *Service) syncAdminItemLocked(ctx context.Context, t AdminSyncTask, item
 		return errors.New("供应商通道尚未支持受控只读同步")
 	}
 	p = scoped.WithInstanceContext(ctx)
-	detail, e := p.GetInstanceDetail(remote)
+	detail, e := hostDetail(p, remote)
 	if e != nil {
 		return errors.New("供应商信息读取失败或超时，未覆盖本地信息")
 	}
-	if detail == nil || detail.ID != h.UpstreamInstanceID {
+	if detail == nil || strings.TrimSpace(detail.ID) != remote {
 		return errors.New("供应商资源身份不匹配，未覆盖")
 	}
 	options, quoteErr := s.snapshotRenewalOptions(ctx, h)

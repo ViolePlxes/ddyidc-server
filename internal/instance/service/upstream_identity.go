@@ -32,6 +32,30 @@ func numericHostID(raw string) (int64, bool) {
 	return id, true
 }
 
+// validInstanceIdentity accepts every shape a supplier prints as an instance id:
+// plain numbers (most suppliers) and prefixed identifiers such as "kk-3f…".
+// The supplier call is what proves the id exists; this only rejects empty or
+// obviously malformed input before a network round trip.
+func validInstanceIdentity(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 64 {
+		return false
+	}
+	for index := 0; index < len(raw); index++ {
+		character := raw[index]
+		switch {
+		case character >= 'a' && character <= 'z',
+			character >= 'A' && character <= 'Z',
+			character >= '0' && character <= '9',
+			character == '-', character == '_', character == '.', character == ':':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func hostDetail(p contracts.InstanceProvider, upstreamID string) (*contracts.InstanceDetail, error) {
 	if id, ok := numericHostID(upstreamID); ok {
 		return p.GetInstanceDetail(id)
