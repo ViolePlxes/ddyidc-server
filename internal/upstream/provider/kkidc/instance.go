@@ -37,12 +37,15 @@ var capabilities = contracts.InstanceCapabilities{
 	Reinstall:     true,
 	ResetPassword: true,
 	Remote:        true,
-	// No rescue system, no hard power cycle, no traffic package, no NAT/VPC.
+	// Traffic gates the console's monitoring charts, not a traffic package: the vendor
+	// answers instance/monitor with one point per minute (436 points over 24h), so the
+	// page must request it. Leaving it false made every chart show 暂无监控数据.
+	Traffic: true,
+	// No rescue system, no hard power cycle, no NAT/VPC.
 	HardStop:   false,
 	HardReboot: false,
 	Rescue:     false,
 	ExitRescue: false,
-	Traffic:    false,
 	NAT:        false,
 	Destroy:    destroyVerified,
 }
