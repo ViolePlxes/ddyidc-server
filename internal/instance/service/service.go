@@ -449,7 +449,14 @@ func (s *Service) Detail(ctx context.Context, customerID, instanceID int64) (*De
 		// A saved host amount is the supplier's procurement charge, never the customer original price.
 		result.RenewalAmount = ""
 		result.Warning = "续费原价暂未确认，请稍后重试或联系支持"
-		if ov, err := s.activeRenewalOverride(ctx, host.ID, detail.BillingCycle, time.Now()); err == nil && ov != nil && ov.Mode == "disabled" {
+		// A supplier that does not report the billing cycle (a bound machine has no order
+		// to read it from) falls back to the cycle recorded in the snapshot; otherwise no
+		// quote can ever match and the renewal price stays unconfirmed.
+		billingCycle := strings.TrimSpace(detail.BillingCycle)
+		if billingCycle == "" {
+			billingCycle = snapshotBillingCycle(host)
+		}
+		if ov, err := s.activeRenewalOverride(ctx, host.ID, billingCycle, time.Now()); err == nil && ov != nil && ov.Mode == "disabled" {
 			// The administrator closed this cycle: hide its name and price from the customer.
 			result.BillingCycle = ""
 			result.Warning = "该计费周期已关闭，请在续费时选择其他周期"
@@ -459,7 +466,7 @@ func (s *Service) Detail(ctx context.Context, customerID, instanceID int64) (*De
 			priceErr := s.db.WithContext(ctx).Raw("SELECT rate FROM common.suppliers WHERE id=?", host.UpstreamProviderID).Scan(&pricing).Error
 			if quoteErr == nil && priceErr == nil {
 				for _, quote := range quotes {
-					if quote.Cycle != detail.BillingCycle {
+					if quote.Cycle != billingCycle {
 						continue
 					}
 					original, e := balance.ParseMoney(quote.OriginalAmount)
@@ -856,6 +863,27 @@ func (s *Service) financeAlignedHost(ctx context.Context, h *dom.Host) bool {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(supplierType), "finance")
+}
+
+// snapshotBillingCycle reads the cycle recorded when the instance was created or bound.
+// It is the fallback for suppliers whose live detail does not report one.
+func snapshotBillingCycle(host *dom.Host) string {
+	if host == nil || strings.TrimSpace(host.ConfigSnapshot) == "" {
+		return ""
+	}
+	var snapshot struct {
+		BillingCycle string `json:"billingCycle"`
+		ListDisplay  struct {
+			BillingCycle string `json:"billingCycle"`
+		} `json:"listDisplay"`
+	}
+	if json.Unmarshal([]byte(host.ConfigSnapshot), &snapshot) != nil {
+		return ""
+	}
+	if cycle := strings.TrimSpace(snapshot.BillingCycle); cycle != "" {
+		return cycle
+	}
+	return strings.TrimSpace(snapshot.ListDisplay.BillingCycle)
 }
 
 func (s *Service) createRemoteSession(ctx context.Context, host *dom.Host, customerID int64) (*ActionView, error) {
