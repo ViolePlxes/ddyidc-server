@@ -311,8 +311,9 @@ func (s *Service) Credentials(ctx context.Context, customerID, id int64) (*Crede
 	if warning != "" {
 		return nil, ErrUnsupported
 	}
-	upstreamID := parseHostID(h.UpstreamInstanceID)
-	detail, e := p.GetInstanceDetail(upstreamID)
+	// Resolve through the identity bridge: a supplier id is not necessarily numeric.
+	upstreamID := strings.TrimSpace(h.UpstreamInstanceID)
+	detail, e := hostDetail(p, upstreamID)
 	// A single transient supplier read failure must not surface as "cannot read
 	// login info": retry once before reporting.
 	if e != nil || detail == nil || detail.ID != h.UpstreamInstanceID {
@@ -321,14 +322,14 @@ func (s *Service) Credentials(ctx context.Context, customerID, id int64) (*Crede
 			return nil, ctx.Err()
 		case <-time.After(300 * time.Millisecond):
 		}
-		detail, e = p.GetInstanceDetail(upstreamID)
+		detail, e = hostDetail(p, upstreamID)
 	}
 	if e != nil || detail == nil || detail.ID != h.UpstreamInstanceID {
 		detailID := ""
 		if detail != nil {
 			detailID = detail.ID
 		}
-		log.Printf("CREDENTIALS detail failed instance=%d upstream=%d detail_id=%q err=%v", id, upstreamID, detailID, e)
+		log.Printf("CREDENTIALS detail failed instance=%d upstream=%s detail_id=%q err=%v", id, upstreamID, detailID, e)
 		if cached, cacheErr := s.cachedCredentials(h); cacheErr == nil {
 			log.Printf("CREDENTIALS served cached login info instance=%d", id)
 			return s.finishCredentialRead(ctx, customerID, h, cached)
