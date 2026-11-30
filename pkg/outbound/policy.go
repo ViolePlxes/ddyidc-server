@@ -19,10 +19,15 @@ import (
 var ErrDenied = errors.New("outbound destination denied by network policy")
 
 type Config struct {
-	DetailReadOnly   bool     `json:",optional"`
-	PrivateCIDRs     []string `json:",optional"`
-	Ports            []int    `json:",optional"`
-	Hosts            []string `json:",optional"`
+	DetailReadOnly bool     `json:",optional"`
+	PrivateCIDRs   []string `json:",optional"`
+	Ports          []int    `json:",optional"`
+	Hosts          []string `json:",optional"`
+	// HostSuffixes allows one extra DNS label in front of a fixed suffix, for suppliers
+	// that hand out a per-instance hostname (e.g. ".ecs-console.example" matches
+	// "69-165-68-5.ecs-console.example" but never "a.b.ecs-console.example"). Empty by
+	// default: a policy that lists only Hosts behaves exactly as before.
+	HostSuffixes     []string `json:",optional"`
 	DNSTLSAddress    string   `json:",optional"`
 	DNSTLSServerName string   `json:",optional"`
 }
@@ -32,6 +37,7 @@ type Policy struct {
 	private        []netip.Prefix
 	ports          map[int]bool
 	hosts          map[string]bool
+	suffixes       []string
 	lookup         func(context.Context, string) ([]net.IPAddr, error)
 	dial           func(context.Context, string, string) (net.Conn, error)
 }
@@ -50,7 +56,7 @@ func Configure(c Config) error {
 }
 
 func New(c Config) (*Policy, error) {
-	if c.DetailReadOnly && len(c.Hosts) == 0 {
+	if c.DetailReadOnly && len(c.Hosts) == 0 && len(c.HostSuffixes) == 0 {
 		return nil, ErrDenied
 	}
 	p := &Policy{ports: map[int]bool{}, hosts: map[string]bool{}, lookup: net.DefaultResolver.LookupIPAddr,
@@ -71,6 +77,17 @@ func New(c Config) (*Policy, error) {
 			return nil, ErrDenied
 		}
 		p.hosts[host] = true
+	}
+	for _, suffix := range c.HostSuffixes {
+		suffix = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(suffix), "."))
+		// A suffix must be a fixed dotted domain led by a dot: no wildcards, no bare
+		// top-level labels, nothing that could be widened at run time.
+		if !strings.HasPrefix(suffix, ".") || strings.ContainsAny(suffix, "/*@?# ") ||
+			strings.Contains(suffix, "..") || len(strings.TrimPrefix(suffix, ".")) < 3 ||
+			!strings.Contains(strings.TrimPrefix(suffix, "."), ".") {
+			return nil, ErrDenied
+		}
+		p.suffixes = append(p.suffixes, suffix)
 	}
 	for _, cidr := range c.PrivateCIDRs {
 		prefix, err := netip.ParsePrefix(cidr)
@@ -110,10 +127,44 @@ func (p *Policy) address(host, port string) error {
 	if err != nil || !p.ports[n] || host == "" || strings.Contains(host, "%") {
 		return ErrDenied
 	}
-	if len(p.hosts) > 0 && !p.hosts[strings.ToLower(strings.TrimSuffix(host, "."))] {
-		return ErrDenied
+	if len(p.hosts) > 0 || len(p.suffixes) > 0 {
+		if !p.hostAllowed(host) {
+			return ErrDenied
+		}
 	}
 	return nil
+}
+
+// hostAllowed accepts an exact allowlisted host, or a host one single DNS label in front
+// of an allowlisted suffix. Deeper nesting is refused so a suffix entry can never be
+// widened into a wildcard.
+func (p *Policy) hostAllowed(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if p.hosts[host] {
+		return true
+	}
+	for _, suffix := range p.suffixes {
+		if !strings.HasSuffix(host, suffix) {
+			continue
+		}
+		label := host[:len(host)-len(suffix)]
+		if label == "" || strings.Contains(label, ".") {
+			continue
+		}
+		valid := true
+		for index := 0; index < len(label); index++ {
+			character := label[index]
+			if (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-' {
+				continue
+			}
+			valid = false
+			break
+		}
+		if valid {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Policy) URL(raw string) error {
