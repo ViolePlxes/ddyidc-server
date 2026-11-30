@@ -174,14 +174,18 @@ func (h *publicHandler) adminSpecs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "读取商品规格失败")
 		return
 	}
-	// Supplier-backed products keep one specification per package; the admin panel
-	// shows those rows (read-only) instead of the single catalogue snapshot.
+	// A product whose specifications come from a packaged supplier catalogue answers
+	// with every row it stores. Anything else keeps the original single-specification
+	// snapshot answer, so another supplier's admin form is byte-identical to before.
 	items := make([]map[string]any, 0, len(specs))
 	for _, spec := range specs {
 		if spec == nil {
 			continue
 		}
 		items = append(items, publicSpec(*spec))
+	}
+	if len(items) <= 1 && (len(specs) == 0 || strings.TrimSpace(specs[0].PackageKey) == "") {
+		items = []map[string]any{publicSpec(view.Spec)}
 	}
 	if len(items) == 0 {
 		items = append(items, publicSpec(view.Spec))

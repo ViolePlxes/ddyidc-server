@@ -261,14 +261,21 @@ func (r *GormRepository) ReplaceSpecs(c context.Context, productID int64, specs 
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", productID).Take(&product).Error; err != nil {
 			return err
 		}
-		// A supplier-backed product owns one specification per upstream package, and
-		// those rows are rebuilt from the catalogue. Editing them by hand would fight
-		// the next sync, so the write is refused instead of silently overwritten.
-		var mapped int64
-		if err := tx.Table("product.upstream_products").Where("product_id = ?", productID).Count(&mapped).Error; err != nil {
+		// Only products whose specifications are generated from a packaged supplier
+		// catalogue are locked here: they hold one specification per upstream package,
+		// and a hand edit would fight the next sync. Every other product — a local one,
+		// or one backed by an adapter that publishes a single specification — keeps the
+		// original editable behaviour, so a module update never changes another
+		// supplier's operations.
+		var specRows int64
+		if err := tx.Table("product.product_specs").Where("product_id = ?", productID).Count(&specRows).Error; err != nil {
 			return err
 		}
-		if mapped > 0 {
+		var packaged int64
+		if err := tx.Table("product.upstream_products").Where("product_id = ? AND COALESCE(package_key,'') <> ''", productID).Count(&packaged).Error; err != nil {
+			return err
+		}
+		if specRows > 1 || packaged > 0 {
 			return fmt.Errorf("该商品规格由上游套餐同步生成，请在上游目录刷新，不要手工编辑")
 		}
 		spec := specs[0]
