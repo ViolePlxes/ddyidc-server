@@ -64,9 +64,16 @@ func renewalPeriod(tx *gorm.DB, o order.Order, item order.OrderItem, paid balanc
 	return p, warnings, nil
 }
 
+// originalPeriodEnd is where the purchase period stops: the base expiry of the
+// first renewal the customer paid for. A paid renewal still being verified
+// counts too — its base expiry was recorded before the supplier extended the
+// machine, while the machine's current expiry may already include that
+// unverified renewal. Only a machine never renewed falls back to its expiry.
 func originalPeriodEnd(tx *gorm.DB, instanceID int64, current *time.Time) (*time.Time, error) {
 	var first struct{ BaseExpiry time.Time }
-	err := tx.Table("instance.instance_renewals").Select("base_expiry").Where("instance_id=? AND state='completed'", instanceID).Order("created_at ASC,id ASC").Take(&first).Error
+	err := tx.Table("instance.instance_renewals r").Select("r.base_expiry").Joins("LEFT JOIN `order`.orders o ON o.id=r.order_id AND o.customer_id=r.customer_id").
+		Where("r.instance_id=? AND (r.state='completed' OR (r.state<>'cancelled' AND o.status IN ?))", instanceID, []int{int(order.OrderStatusPaid), int(order.OrderStatusCompleted), int(order.OrderStatusPartialRefund)}).
+		Order("r.created_at ASC,r.id ASC").Take(&first).Error
 	if err == gorm.ErrRecordNotFound {
 		return current, nil
 	}

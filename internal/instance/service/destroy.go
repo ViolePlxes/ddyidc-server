@@ -312,6 +312,8 @@ func remainingLabel(left time.Duration) string {
 
 func destroyOptionReason(err error) string {
 	switch {
+	case errors.Is(err, workflow.ErrRenewalUnverified), errors.Is(err, workflow.ErrPeriodMismatch):
+		return "续费结果核对中，暂不能核算"
 	case errors.Is(err, workflow.ErrCalculation):
 		return "计费周期或费用明细不完整，暂不能核算"
 	case errors.Is(err, workflow.ErrConflict):

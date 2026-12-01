@@ -14,6 +14,22 @@ var ErrRefundCeiling = errors.New("该订单可退金额已用尽：本笔与同
 var ErrCalculation = errors.New("计费周期或费用明细不完整，请先核查原始账单，不能估算退款")
 var ErrPolicy = errors.New("退款只允许后台审核后退入账户余额，不允许自动退款或登记外部退款完成")
 
+// periodEvidenceError is a more specific ErrCalculation: callers that only know
+// ErrCalculation keep refusing, while the review screen can name the cause.
+type periodEvidenceError struct{ message string }
+
+func (e periodEvidenceError) Error() string        { return e.message }
+func (e periodEvidenceError) Is(target error) bool { return target == ErrCalculation }
+
+// ErrRenewalUnverified: a paid renewal of this machine has not been verified as
+// delivered, so the service period cannot be split between orders yet.
+var ErrRenewalUnverified error = periodEvidenceError{"该机器有已付款但尚未核实交付结果的续费，请先核对续费结果后再处理退款，不能估算退款"}
+
+// ErrPeriodMismatch: a period is longer than the billing cycle it was paid for,
+// which means part of it was paid by another, unaccounted order. Capping it at
+// the cycle length would silently refund nothing for the extra time.
+var ErrPeriodMismatch error = periodEvidenceError{"服务起止时间超出所付计费周期，可能包含未核实的续费，请核对续费结果后重新申请，不能估算退款"}
+
 type Period struct {
 	BillingDays      int64         `json:"billingDays,omitempty"`
 	BillingCycle     string        `json:"billingCycle,omitempty"`

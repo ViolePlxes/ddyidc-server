@@ -20,6 +20,8 @@ func originalBillingCycle(item order.OrderItem) string {
 			return "monthly"
 		case 3:
 			return "quarterly"
+		case 6:
+			return "semiannually"
 		case 12:
 			return "annually"
 		}
@@ -34,8 +36,35 @@ func defaultPurchasedDays(cycle string) int64 {
 		return 30
 	case "quarterly":
 		return 90
+	case "semiannually":
+		return 180
 	case "annually":
 		return 365
+	case "biennially":
+		return 730
+	case "triennially":
+		return 1095
+	}
+	return 0
+}
+
+// longestCalendarDays is the longest real span one cycle can cover (31-day
+// months, leap years) plus one day for provider clocks that end later than the
+// activation clock. A period longer than this was not paid by one cycle.
+func longestCalendarDays(cycle string) int64 {
+	switch cycle {
+	case "monthly":
+		return 32
+	case "quarterly":
+		return 93
+	case "semiannually":
+		return 185
+	case "annually":
+		return 367
+	case "biennially":
+		return 732
+	case "triennially":
+		return 1097
 	}
 	return 0
 }

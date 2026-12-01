@@ -86,6 +86,12 @@ func Calculate(snapshot Snapshot, applied time.Time, fees Fees) (Calculation, er
 			if p.BillingDays > 0 {
 				quote.TotalDays = p.BillingDays
 			} else if days := defaultPurchasedDays(p.BillingCycle); days > 0 {
+				// The cycle default only replaces calendar lengths of the same
+				// cycle. A longer span holds time another order paid for; capping
+				// it would turn that time into a silent zero refund.
+				if quote.TotalDays > longestCalendarDays(p.BillingCycle) {
+					return out, ErrPeriodMismatch
+				}
 				quote.TotalDays = days
 			}
 			if !applied.Before(*p.End) {

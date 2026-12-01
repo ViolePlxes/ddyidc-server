@@ -78,7 +78,7 @@ func InstancePreview(ctx context.Context, db *gorm.DB, customer, instanceID int6
 		return out, Calculation{}, Fees{}, err
 	}
 	if len(out.Warnings) > 0 {
-		return out, Calculation{}, Fees{}, ErrCalculation
+		return out, Calculation{}, Fees{}, warningError(out.Warnings)
 	}
 	fees := machineFees(out)
 	calc, err := Calculate(out.Snapshot, time.Now().UTC().Truncate(time.Second), fees)
@@ -125,7 +125,7 @@ func SubmitInstance(ctx context.Context, db *gorm.DB, customer, instanceID int64
 		if len(snapshot.Warnings) > 0 {
 			// A machine refund must never estimate: unresolved periods are a
 			// reviewable conflict, not a smaller number.
-			return ErrCalculation
+			return warningError(snapshot.Warnings)
 		}
 		now := time.Now().UTC().Truncate(time.Second)
 		// Freeze the quote at the submission instant: the customer's history and
@@ -199,15 +199,28 @@ func machineSnapshot(tx *gorm.DB, h instance.Host) (MachineSnapshot, error) {
 		Amount           balance.Money
 		BaseExpiry       time.Time
 		State            string
+		Cycle            string
 		OwnershipVersion int64
 		CustomerID       int64
 		InstanceID       int64
 	}
-	if err := tx.Table("instance.instance_renewals").Select("id,order_id,amount,base_expiry,state,ownership_version,customer_id,instance_id").Where("instance_id=? AND customer_id=?", h.ID, h.CustomerID).Order("base_expiry ASC,id ASC").Find(&renewals).Error; err != nil {
+	if err := tx.Table("instance.instance_renewals").Select("id,order_id,amount,base_expiry,state,cycle,ownership_version,customer_id,instance_id").Where("instance_id=? AND customer_id=?", h.ID, h.CustomerID).Order("base_expiry ASC,id ASC").Find(&renewals).Error; err != nil {
 		return out, err
 	}
 	for _, r := range renewals {
 		if r.State != "completed" {
+			// A renewal the customer already paid for but that is not verified as
+			// delivered still owns part of the machine's time. Leaving it out
+			// would hand that time to the purchase period and refund nothing.
+			if r.State != "cancelled" {
+				paid, e := paidRenewalOrder(tx, r.OrderID, h.CustomerID)
+				if e != nil {
+					return out, e
+				}
+				if paid {
+					out.Warnings = append(out.Warnings, fmt.Sprintf("%s：续费单 %d 状态 %s", renewalUnverifiedWarning, r.OrderID, r.State))
+				}
+			}
 			continue
 		}
 		var ro order.Order
@@ -223,7 +236,13 @@ func machineSnapshot(tx *gorm.DB, h instance.Host) (MachineSnapshot, error) {
 			out.Warnings = append(out.Warnings, "续费期间机器归属已变更，需核实退款权益")
 		}
 		start := r.BaseExpiry
-		period := Period{BillingDays: originalBillingDays(item), BillingCycle: originalBillingCycle(item), InstanceID: h.ID, OwnershipVersion: r.OwnershipVersion, RenewalID: r.ID, Paid: r.Amount,
+		// A renewal is billed by its own cycle, which may differ from the purchase;
+		// a renewal of the same cycle keeps the purchase's billing days.
+		cycle, days := r.Cycle, int64(0)
+		if purchaseCycle := originalBillingCycle(item); defaultPurchasedDays(cycle) == 0 || cycle == purchaseCycle {
+			cycle, days = purchaseCycle, originalBillingDays(item)
+		}
+		period := Period{BillingDays: days, BillingCycle: cycle, InstanceID: h.ID, OwnershipVersion: r.OwnershipVersion, RenewalID: r.ID, Paid: r.Amount,
 			Start: &start, EntitlementStart: h.ActivatedAt, EntitlementEnd: h.ExpiresAt}
 		renewalEnd, e := renewalCompletionExpiry(tx, h.ID, r.OrderID, start, r.Amount)
 		if e != nil {
@@ -245,6 +264,32 @@ func machineSnapshot(tx *gorm.DB, h instance.Host) (MachineSnapshot, error) {
 		out.Paid = total
 	}
 	return out, nil
+}
+
+const renewalUnverifiedWarning = "续费已付款但尚未核实交付结果"
+
+// paidRenewalOrder reports whether the customer's renewal order took money. A
+// read failure is returned, never treated as unpaid: that would silently hand
+// the renewal's time back to the purchase period.
+func paidRenewalOrder(tx *gorm.DB, orderID, customerID int64) (bool, error) {
+	var status []uint8
+	if err := tx.Table("`order`.orders").Where("id=? AND customer_id=?", orderID, customerID).Limit(1).Pluck("status", &status).Error; err != nil {
+		return false, err
+	}
+	if len(status) == 0 {
+		return false, nil
+	}
+	return status[0] == order.OrderStatusPaid || status[0] == order.OrderStatusCompleted || status[0] == order.OrderStatusPartialRefund, nil
+}
+
+// warningError names the reason a machine snapshot cannot be quoted.
+func warningError(warnings []string) error {
+	for _, w := range warnings {
+		if strings.HasPrefix(w, renewalUnverifiedWarning) {
+			return ErrRenewalUnverified
+		}
+	}
+	return ErrCalculation
 }
 
 // renewalCompletionExpiry returns the entitlement end proven by the renewal's
