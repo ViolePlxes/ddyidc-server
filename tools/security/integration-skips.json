@@ -900,5 +900,9 @@
   "ddyidc/internal/product/repository/TestReplaceSpecsRenamesProductAndInstancesMySQL": {
     "disposition": "integration_only_requires_isolated_database",
     "verification": "Disposable migrated socket only: saving a renamed specification must rename product.products and the existing instance snapshot in the same transaction."
+  },
+  "ddyidc/internal/payment/repository/refundworkflow/TestMachineRefundWaitsForUnverifiedRenewalMySQL": {
+    "disposition": "isolated_suite_required",
+    "verification": "Run with disposable FOUNDATION_MYSQL_SOCKET (deploy/linux/tests/test_foundation_modules.sh): a paid renewal still verifying must stop the purchase period at its base expiry and refuse the machine refund instead of quoting zero; once verified the renewal refunds its unused days. A skip is not a pass."
   }
 }
