@@ -4,6 +4,7 @@ import (
 	"context"
 	"ddyidc/internal/adminread"
 	"ddyidc/internal/admintodo"
+	"ddyidc/internal/ai"
 	"ddyidc/internal/backup"
 	invoiceapi "ddyidc/internal/billing/api"
 	balance "ddyidc/internal/billing/balance"
@@ -740,6 +741,19 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	paymenthandler.RegisterSettings(server, db.G, jwt, paymentservice.NewSettingsManager(db.G, snapshotKey, paymentConfig, alipaySecretFile))
 	cdnsell.RegisterHandlers(server, cdnsellSvc, jwt)
 	*cronStarts = append(*cronStarts, cdnsellSvc.Start)
+	// AI 能力模块：整块可拆卸，删除以下四行 + internal/ai 目录即完成卸载。
+	aiSvc := ai.NewService(db.G, ai.Options{
+		Key:      snapshotKey,
+		Quota:    ai.NewRedisQuotaCounter(db.G, cache.RDB),
+		Notifier: notifyManager,
+	})
+	// 账单扣款走平台余额（type=ai_usage_pay）；要停用扣款就删掉这一行。
+	aiSvc.WithBillingSink(ai.NewBalanceSink(db.G))
+	if err := aiSvc.EnsureSchema(context.Background()); err != nil {
+		panic("ai schema initialization failed: " + err.Error())
+	}
+	ai.RegisterHandlers(server, aiSvc, jwt)
+	*cronStarts = append(*cronStarts, aiSvc.Start)
 	marketplace.RegisterHandlers(server, marketplaceSvc, jwt, paymentSvc)
 	*cronStarts = append(*cronStarts, marketplaceSvc.StartMaintenance)
 	marketplaceSvc.SetRefunder(paymentSvc)

@@ -114,7 +114,7 @@ func validate(r ChangeRequest) (Money, error) {
 	sign := 1
 	switch r.Type {
 	case "recharge", "manual_credit", "unfreeze", "refund", "overpayment", "points_credit", "commission", "marketplace_income", "withdrawal_release", "promo_coupon_refund":
-	case "manual_debit", "freeze", "order_pay", "instance_renewal_pay", "instance_upgrade_pay", "withdraw", "underpayment", "withdrawal_hold", "promo_coupon_pay":
+	case "manual_debit", "freeze", "order_pay", "instance_renewal_pay", "instance_upgrade_pay", "withdraw", "underpayment", "withdrawal_hold", "promo_coupon_pay", "ai_usage_pay":
 		sign = -1
 	default:
 		return 0, ErrInvalid
@@ -391,6 +391,16 @@ func verifyBusiness(tx *gorm.DB, r ChangeRequest, amount Money) error {
 			return err
 		}
 
+	case "ai_bill":
+		// AI 服务月度账单：只能扣仍待扣款的账单，且金额必须与账单一致。
+		// 账单由 internal/ai 创建，模块卸载后不会再有新账单，历史流水保留。
+		if r.Channel != "ai" || r.Type != "ai_usage_pay" {
+			return ErrBusiness
+		}
+		err := tx.Table("system.ai_bills").Where("id=? AND uid=? AND status IN ('pending','failed') AND amount=?", r.RefID, r.CustomerID, (-amount).String()).Count(&count).Error
+		if err != nil {
+			return err
+		}
 	case "payment":
 		if r.Type != "recharge" || (r.Channel != "payment_callback" && r.Channel != "admin_manual") {
 			return ErrBusiness

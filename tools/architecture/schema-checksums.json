@@ -74,5 +74,6 @@
   "073_certification_tencent.sql": "12fa61dc4e251038d62f631d9a4270a9138c52c4f466f490171380edd076f200",
   "073_supplier_rate_limit.sql": "9d5b994d4efc0a7798eb4268a258f959345b0591cc35359a1ddb6572a51aef13",
   "074_product_spec_packages.sql": "47943c167425b38384767311fab5f325c3e0167e4132ae6438402cc2e44a4a8c",
-  "075_upstream_package_mappings.sql": "f2e53a2650ced6300d34aeaf06a4b81b4c41aab6cbd36d157bcace127807e31f"
+  "075_upstream_package_mappings.sql": "f2e53a2650ced6300d34aeaf06a4b81b4c41aab6cbd36d157bcace127807e31f",
+  "076_ai_module.sql": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8"
 }

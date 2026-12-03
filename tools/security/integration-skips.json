@@ -50,7 +50,8 @@
   "ddyidc/internal/upstream/service/TestProductRenamePropagatesToProductAndInstancesMySQL": {
     "disposition": "integration_only_requires_isolated_database",
     "verification": "Disposable migrated socket only: renaming a mapping must update product.products.name and the existing instance snapshot in the same transaction."
-  },  "ddyidc/internal/upstream/service/TestSupplierSnapshotConcurrencyMySQL": {
+  },
+  "ddyidc/internal/upstream/service/TestSupplierSnapshotConcurrencyMySQL": {
     "disposition": "isolated_suite_required",
     "label": "隔离测试、本地联调用",
     "verification": "Run deploy/linux/tests/test_adapter_modules.sh against a disposable officially migrated MySQL database; skip is not a pass."
@@ -641,13 +642,16 @@
   "ddyidc/internal/admintodo/TestManualProductRenewalInvoiceMySQL": {
     "disposition": "isolated_suite_required",
     "verification": "Disposable migrated FOUNDATION_MYSQL_SOCKET fixture run by deploy/linux/tests/test_manual_product_display.sh: a failed renewal with invoice_id 283705 must surface as the queue's upstream order without inventing a purchase-invoice link, and the list keeps the renewal reason. A skip is not a pass."
-  },  "ddyidc/internal/admintodo/TestManualProductUpstreamStageMySQL": {
+  },
+  "ddyidc/internal/admintodo/TestManualProductUpstreamStageMySQL": {
     "disposition": "isolated_suite_required",
     "verification": "Disposable migrated FOUNDATION_MYSQL_SOCKET fixture run by deploy/linux/tests/test_manual_product_display.sh: an empty upstream document must be explained (未提交/结果未知/待上游返回/未匹配) from procurement or renewal rows only, without calling a supplier. A skip is not a pass."
-  },  "ddyidc/internal/admintodo/TestManualProductBindingFollowsReasonSourceMySQL": {
+  },
+  "ddyidc/internal/admintodo/TestManualProductBindingFollowsReasonSourceMySQL": {
     "disposition": "isolated_suite_required",
     "verification": "Disposable migrated FOUNDATION_MYSQL_SOCKET fixture run by deploy/linux/tests/test_manual_product_display.sh: with both a purchase invoice and a failing renewal invoice, a renewal-sourced row binds the renewal document (283706) and a procurement-sourced row keeps the purchase document (946271). A skip is not a pass."
-  },  "ddyidc/internal/certification/TestTencentStatusPassMySQL": {
+  },
+  "ddyidc/internal/certification/TestTencentStatusPassMySQL": {
     "disposition": "isolated_suite_required",
     "verification": "Disposable migrated MySQL/Redis with a fixed DetectAuth/GetDetectInfoEnhanced fixture: server-side decision, sealed certify_result, cleared snapshot, idempotent terminal status and exactly one auto-pass audit. A skip is not a pass."
   },
@@ -904,5 +908,29 @@
   "ddyidc/internal/payment/repository/refundworkflow/TestMachineRefundWaitsForUnverifiedRenewalMySQL": {
     "disposition": "isolated_suite_required",
     "verification": "Run with disposable FOUNDATION_MYSQL_SOCKET (deploy/linux/tests/test_foundation_modules.sh): a paid renewal still verifying must stop the purchase period at its base expiry and refuse the machine refund instead of quoting zero; once verified the renewal refunds its unused days. A skip is not a pass."
+  },
+  "ddyidc/internal/ai/TestAIModuleDatabase": {
+    "disposition": "isolated_suite_required",
+    "verification": "Disposable socket-only MySQL migrated by 076: open account, upstream key, quota, usage settlement, monthly close with balance charge, reconcile, disable and delete. A skip is not a pass."
+  },
+  "ddyidc/internal/ai/TestQuotaConcurrentSettlementMySQL": {
+    "disposition": "isolated_suite_required",
+    "verification": "Disposable socket-only MySQL: 1000 concurrent settlements must total exactly 5000 tokens with 1000 usage rows and a single row for 50 replays of one request_id. A skip is not a pass."
+  },
+  "ddyidc/internal/ai/TestAIHTTPLayerMySQL": {
+    "disposition": "isolated_suite_required",
+    "verification": "Disposable socket-only MySQL with the real go-zero router and injected token parser: admin provisioning, key lifecycle, cross-customer 404/401, masked credentials, /v1/models 200, /v1/chat/completions 503 with OpenAI-shaped error, reconcile. A skip is not a pass."
+  },
+  "ddyidc/internal/ai/TestRealUpstreamReadOnly": {
+    "disposition": "manual_external_verification",
+    "verification": "Operator-run read-only check against the supplier management API with AI_REAL_AK/AI_REAL_SK: signed GET of the model list and key list must return 200; never run in CI. A skip is not a pass."
+  },
+  "ddyidc/internal/ai/TestRealInferenceGatewayContract": {
+    "disposition": "manual_external_verification",
+    "verification": "Operator-run inference gateway contract check with AI_REAL_AK/AI_REAL_SK: OpenAI-compatible path and Bearer key must return either a completion or an aigateway_error body; never run in CI. A skip is not a pass."
+  },
+  "ddyidc/internal/ai/TestRelayLoad": {
+    "disposition": "manual_external_verification",
+    "verification": "Operator-run loopback load test with AI_LOAD_TEST=1 (optionally AI_LOAD_STREAMS): 100-200 concurrent SSE streams must stay complete and keep relay extra TTFT p95 below 30ms. A skip is not a pass."
   }
 }

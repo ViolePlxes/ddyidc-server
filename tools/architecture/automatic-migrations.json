@@ -86,5 +86,9 @@
   "075_upstream_package_mappings.sql": {
     "sha256": "f2e53a2650ced6300d34aeaf06a4b81b4c41aab6cbd36d157bcace127807e31f",
     "rollbackCompatible": true
+  },
+  "076_ai_module.sql": {
+    "sha256": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8",
+    "rollbackCompatible": true
   }
 }
