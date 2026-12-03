@@ -83,10 +83,8 @@ func (s *Service) Catalog(ctx context.Context, uid int64) ([]CatalogModel, error
 	accountOpen := hasPlan
 	out := make([]CatalogModel, 0, len(upstream))
 	for _, model := range upstream {
-		if !model.Mapped {
-			continue
-		}
-		model.InPlan = accountOpen && (len(scope) == 0 || scope[model.ModelID])
+		// 模型广场以展示为主：未映射的模型也展示，只标记为不可调用。
+		model.InPlan = accountOpen && model.Mapped && (len(scope) == 0 || scope[model.ModelID])
 		if model.PublicName == "" {
 			model.PublicName = settings.publicModelName(model.ModelID)
 		}
