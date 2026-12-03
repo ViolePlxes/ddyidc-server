@@ -46,31 +46,40 @@ func (s *Service) UpstreamModels(ctx context.Context) ([]CatalogModel, error) {
 // Catalog 是客户侧模型广场：只返回套餐范围且已映射的模型。
 func (s *Service) Catalog(ctx context.Context, uid int64) ([]CatalogModel, error) {
 	account, err := s.accountByUID(ctx, uid)
+	var plan Plan
+	hasPlan := false
 	if err != nil {
-		return nil, err
+		// 未开通的客户也能浏览模型广场：返回运营方已映射的模型，
+		// 但不标记套餐可用，调用时仍由账户校验拦截。
+		if apiErr := AsAPIError(err); apiErr.Code != ErrAccountInactive {
+			return nil, err
+		}
+		account = Account{}
+	} else {
+		plan, _ = s.planByID(ctx, account.PlanID, true)
+		hasPlan = true
 	}
 	settings, err := s.LoadSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
-	plan, _ := s.planByID(ctx, account.PlanID, true)
 	upstream, err := s.UpstreamModels(ctx)
 	if err != nil {
 		return nil, err
 	}
 	scope := map[string]bool{}
-	for _, model := range planModelIDs(plan.ModelScope) {
-		scope[model] = true
+	if hasPlan {
+		for _, model := range planModelIDs(plan.ModelScope) {
+			scope[model] = true
+		}
 	}
+	accountOpen := hasPlan
 	out := make([]CatalogModel, 0, len(upstream))
 	for _, model := range upstream {
 		if !model.Mapped {
 			continue
 		}
-		if len(scope) > 0 && !scope[model.ModelID] {
-			continue
-		}
-		model.InPlan = true
+		model.InPlan = accountOpen && (len(scope) == 0 || scope[model.ModelID])
 		if model.PublicName == "" {
 			model.PublicName = settings.publicModelName(model.ModelID)
 		}
