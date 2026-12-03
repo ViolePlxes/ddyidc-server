@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"ddyidc/internal/shared/logger"
 	"ddyidc/pkg/auth"
+	"github.com/zeromicro/go-zero/core/logx"
 	"github.com/zeromicro/go-zero/rest"
 	"github.com/zeromicro/go-zero/rest/pathvar"
 )
@@ -430,6 +432,13 @@ func platformResult(w http.ResponseWriter, data any, err error) {
 		return
 	}
 	apiErr := AsAPIError(err)
+	if apiErr.Status >= http.StatusInternalServerError {
+		// 内部错误必须留一条服务端日志（不含凭据），否则线上只能看到 500。
+		logger.Error("ai request failed",
+			logx.Field("code", apiErr.Code),
+			logx.Field("cause", truncate(apiErr.Error(), 240)),
+		)
+	}
 	platformError(w, apiErr.Status, statusCodeFor(apiErr), apiErr.Message, apiErr.Code)
 }
 

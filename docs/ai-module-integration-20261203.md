@@ -22,13 +22,16 @@
 - 管理：`/admin/v1/ai/**`（对应 5.2）
 - OpenAI：`/v1/chat/completions`、`/v1/embeddings`、`/v1/models`（5.3）
 
-## 3. 上线前必须做的三件事
+## 3. 上线前必须做的四件事
 
 1. **执行离线迁移**：`ddyidc-server -f etc/config.yaml -migrate`（或平台的迁移流程），确认
    `system.schema_migrations` 里 `076_ai_module.sql` 为 `complete`。
-2. **出站白名单**：`config.yaml` 的 `Outbound.Hosts` 增加 `open.chinanetcenter.com`
+2. **给运行时账号授权**（新增表不会自动继承权限，缺了会在后台看到 500）：
+   `mysql --defaults-file=/etc/ddyidc/dba.cnf < deploy/linux/grant-ai-runtime.sql`
+   脚本只授予 10 张 `ai_*` 表的读写（无 DDL、无 schema 级权限），两个 loopback principal 都覆盖。
+3. **出站白名单**：`config.yaml` 的 `Outbound.Hosts` 增加 `open.chinanetcenter.com`
    与推理入口域名；否则 `pkg/outbound` 拒绝拨号，开通/转发都会失败（错误码 `AI_PROXY_1002`）。
-3. **反代**：`api.ddyidc.com` → 本服务时 `proxy_buffering off;`，
+4. **反代**：`api.ddyidc.com` → 本服务时 `proxy_buffering off;`，
    `proxy_read_timeout` ≥ 300s（长流式），并保留 `X-Forwarded-For`。
 
 > 扣款已默认接入平台余额（`ai_usage_pay`）。上线后首个月结前请确认套餐价格与

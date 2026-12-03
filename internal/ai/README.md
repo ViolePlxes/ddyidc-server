@@ -135,6 +135,9 @@ OpenAI 结构 `{"error":{"message","type":"aigateway_error"}}`；当前账号 tr
 
 ## 8. 验证
 
+> 部署前先执行 `deploy/linux/grant-ai-runtime.sql`：运行时账号按表授权，新表不会自动继承，
+> 缺权限时后台接口会返回 500（服务端日志 `ai request failed`）。
+
 ```bash
 go test ./internal/ai/            # 签名金标准、SSE 解析、转发、计价、白名单、DDL 一致性
 go vet ./internal/ai/
