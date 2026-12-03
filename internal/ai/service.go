@@ -232,11 +232,13 @@ func (s *Service) Start(ctx context.Context) {
 		monthlyTicker := time.NewTicker(time.Hour)
 		cleanupTicker := time.NewTicker(6 * time.Hour)
 		reconcileTicker := time.NewTicker(24 * time.Hour)
+		catalogTicker := time.NewTicker(12 * time.Hour)
 		defer quotaTicker.Stop()
 		defer hourlyTicker.Stop()
 		defer monthlyTicker.Stop()
 		defer cleanupTicker.Stop()
 		defer reconcileTicker.Stop()
+		defer catalogTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -256,6 +258,10 @@ func (s *Service) Start(ctx context.Context) {
 			case <-cleanupTicker.C:
 				if s.enabledOrSkip(ctx) {
 					distsync.Task(ctx, "ai_log_cleanup", 5*time.Hour, s.RunLogCleanup)
+				}
+			case <-catalogTicker.C:
+				if s.enabledOrSkip(ctx) {
+					distsync.Task(ctx, "ai_catalog_sync", 10*time.Minute, s.RunCatalogSync)
 				}
 			case <-reconcileTicker.C:
 				if s.enabledOrSkip(ctx) && s.now().Hour() == 3 {

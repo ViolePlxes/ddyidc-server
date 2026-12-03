@@ -17,23 +17,30 @@ type CatalogModel struct {
 	InPlan      bool   `json:"inPlan"`
 }
 
-// UpstreamModels 读取网宿可用模型列表（管理端模型广场）。
+// UpstreamModels 读取本地缓存的网宿模型目录（必要时自动同步一次）。
 func (s *Service) UpstreamModels(ctx context.Context) ([]CatalogModel, error) {
-	provider, settings, err := s.providerFor(ctx)
+	stored, err := s.loadStoredCatalog(ctx)
 	if err != nil {
 		return nil, err
 	}
-	models, err := provider.Models(ctx)
-	if err != nil {
-		return nil, mapProviderError(err, "上游模型列表读取失败")
+	if len(stored.Models) == 0 {
+		if _, _, err := s.SyncModelCatalog(ctx); err != nil {
+			return nil, err
+		}
+		if stored, err = s.loadStoredCatalog(ctx); err != nil {
+			return nil, err
+		}
 	}
-	mapping := settings.modelMap()
+	mapping := map[string]string{}
+	if settings, err := s.LoadSettings(ctx); err == nil {
+		mapping = settings.modelMap()
+	}
 	reverse := map[string]string{}
 	for public, upstream := range mapping {
 		reverse[upstream] = public
 	}
-	out := make([]CatalogModel, 0, len(models))
-	for _, model := range models {
+	out := make([]CatalogModel, 0, len(stored.Models))
+	for _, model := range stored.Models {
 		public, mapped := reverse[model.ModelID]
 		out = append(out, CatalogModel{
 			ModelID: model.ModelID, Name: model.Name, Application: model.Application,

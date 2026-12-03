@@ -54,6 +54,7 @@ func (h *Handler) register(server *rest.Server) {
 		{Method: http.MethodGet, Path: "/admin/v1/ai/status", Handler: h.adminStatus},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/overview", Handler: h.adminOverview},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/models", Handler: h.adminModels},
+		{Method: http.MethodPost, Path: "/admin/v1/ai/models/sync", Handler: h.adminSyncModels},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/model-config", Handler: h.adminModelConfig},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/logs", Handler: h.adminLogs},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/usage", Handler: h.adminUsage},
@@ -249,7 +250,27 @@ func (h *Handler) adminModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value, err := h.service.UpstreamModels(r.Context())
-	platformResult(w, value, err)
+	if err != nil {
+		platformResult(w, nil, err)
+		return
+	}
+	syncedAt, total, _ := h.service.CatalogSyncedAt(r.Context())
+	platformResult(w, map[string]any{"list": value, "total": total, "syncedAt": syncedAt}, nil)
+}
+
+// adminSyncModels 主动刷新本地模型目录（从网宿 OpenAPI 拉一次并落库）。
+func (h *Handler) adminSyncModels(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
+	count, syncedAt, err := h.service.SyncModelCatalog(r.Context())
+	if err != nil {
+		platformResult(w, nil, err)
+		return
+	}
+	_ = h.service.audit(r.Context(), adminID, "model_sync", "catalog", map[string]any{"count": count}, requestIP(r))
+	platformResult(w, map[string]any{"count": count, "syncedAt": syncedAt}, nil)
 }
 
 func (h *Handler) adminModelConfig(w http.ResponseWriter, r *http.Request) {
