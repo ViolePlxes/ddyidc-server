@@ -47,10 +47,19 @@ func (h *Handler) register(server *rest.Server) {
 		{Method: http.MethodGet, Path: "/api/v1/ai/logs", Handler: h.logs},
 		{Method: http.MethodGet, Path: "/api/v1/ai/bills", Handler: h.bills},
 		{Method: http.MethodGet, Path: "/api/v1/ai/models", Handler: h.models},
+		{Method: http.MethodGet, Path: "/api/v1/ai/catalog", Handler: h.catalog},
 		{Method: http.MethodGet, Path: "/api/v1/ai/plans", Handler: h.clientPlans},
 
 		// 管理侧
 		{Method: http.MethodGet, Path: "/admin/v1/ai/status", Handler: h.adminStatus},
+		{Method: http.MethodGet, Path: "/admin/v1/ai/overview", Handler: h.adminOverview},
+		{Method: http.MethodGet, Path: "/admin/v1/ai/models", Handler: h.adminModels},
+		{Method: http.MethodGet, Path: "/admin/v1/ai/model-config", Handler: h.adminModelConfig},
+		{Method: http.MethodGet, Path: "/admin/v1/ai/logs", Handler: h.adminLogs},
+		{Method: http.MethodGet, Path: "/admin/v1/ai/usage", Handler: h.adminUsage},
+		{Method: http.MethodPost, Path: "/admin/v1/ai/keys", Handler: h.adminCreateKey},
+		{Method: http.MethodPut, Path: "/admin/v1/ai/keys/:id", Handler: h.adminUpdateKey},
+		{Method: http.MethodDelete, Path: "/admin/v1/ai/keys/:id", Handler: h.adminDeleteKey},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/settings", Handler: h.adminSettings},
 		{Method: http.MethodPut, Path: "/admin/v1/ai/settings", Handler: h.saveSettings},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/accounts", Handler: h.adminAccounts},
@@ -215,6 +224,128 @@ func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := h.service.ClientModels(r.Context(), uid)
 	platformResult(w, value, err)
+}
+
+// catalog 是客户侧「模型广场」：套餐范围内、已映射的模型。
+func (h *Handler) catalog(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	value, err := h.service.Catalog(r.Context(), uid)
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminOverview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.admin(w, r); !ok {
+		return
+	}
+	value, err := h.service.AdminOverview(r.Context())
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminModels(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.admin(w, r); !ok {
+		return
+	}
+	value, err := h.service.UpstreamModels(r.Context())
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminModelConfig(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.admin(w, r); !ok {
+		return
+	}
+	value, err := h.service.ModelConfig(r.Context())
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminLogs(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.admin(w, r); !ok {
+		return
+	}
+	query := AdminLogQuery{
+		UID:      atoi64(r.URL.Query().Get("uid")),
+		Model:    r.URL.Query().Get("model"),
+		Status:   atoiOr(r.URL.Query().Get("status"), 0),
+		Page:     atoiOr(r.URL.Query().Get("page"), 1),
+		PageSize: atoiOr(r.URL.Query().Get("pageSize"), 20),
+	}
+	value, err := h.service.AdminLogs(r.Context(), query)
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminUsage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.admin(w, r); !ok {
+		return
+	}
+	value, err := h.service.AdminUsage(r.Context(), atoi64(r.URL.Query().Get("uid")),
+		r.URL.Query().Get("from"), r.URL.Query().Get("to"))
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminCreateKey(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		UID         int64      `json:"uid"`
+		Name        string     `json:"name"`
+		ExpiresAt   *time.Time `json:"expiresAt"`
+		IPAllowlist []string   `json:"ipAllowlist"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if in.UID <= 0 {
+		platformError(w, http.StatusBadRequest, StatusInvalidParam, "缺少客户 ID", ErrInvalidParam)
+		return
+	}
+	value, err := h.service.AdminCreateKey(r.Context(), adminID, requestIP(r), in.UID, CreateKeyInput{
+		Name: in.Name, ExpiresAt: in.ExpiresAt, IPAllowlist: in.IPAllowlist,
+	})
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminUpdateKey(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
+	uid := atoi64(r.URL.Query().Get("uid"))
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if uid <= 0 {
+		platformError(w, http.StatusBadRequest, StatusInvalidParam, "缺少客户 ID", ErrInvalidParam)
+		return
+	}
+	var in UpdateKeyInput
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	value, err := h.service.AdminUpdateKey(r.Context(), adminID, requestIP(r), uid, id, in)
+	platformResult(w, value, err)
+}
+
+func (h *Handler) adminDeleteKey(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
+	uid := atoi64(r.URL.Query().Get("uid"))
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	if uid <= 0 {
+		platformError(w, http.StatusBadRequest, StatusInvalidParam, "缺少客户 ID", ErrInvalidParam)
+		return
+	}
+	platformResult(w, map[string]bool{"deleted": true},
+		h.service.AdminDeleteKey(r.Context(), adminID, requestIP(r), uid, id))
 }
 
 func (h *Handler) clientPlans(w http.ResponseWriter, r *http.Request) {
