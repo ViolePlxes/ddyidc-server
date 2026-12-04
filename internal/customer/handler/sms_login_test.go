@@ -1,16 +1,15 @@
 package customer
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	domain "ddyidc/internal/customer/domain"
-	"ddyidc/pkg/auth"
-	"ddyidc/pkg/cache"
+	"gorm.io/gorm"
 )
 
 // smsCodeStub records what the handler asks the verification service to consume.
@@ -24,16 +23,13 @@ func (s *smsCodeStub) ConsumeSMSCode(_ context.Context, mobile, scene, code stri
 	return s.fail
 }
 
-func newSMSLoginRequest(body string) *http.Request {
-	return httptest.NewRequest(http.MethodPost, "/api/v1/auth/sms/login", bytes.NewBufferString(body))
-}
-
 func TestSMSLoginRejectsInvalidMobile(t *testing.T) {
 	codes := &smsCodeStub{}
 	handler := &authHandler{customers: &authRepositoryStub{}, smsCodes: codes}
-
 	recorder := httptest.NewRecorder()
-	handler.smsLogin(recorder, newSMSLoginRequest(`{"mobile":"12345","code":"112233"}`))
+
+	handler.smsLogin(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/auth/sms/login",
+		strings.NewReader(`{"mobile":"12345","code":"112233"}`)))
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", recorder.Code)
@@ -46,9 +42,10 @@ func TestSMSLoginRejectsInvalidMobile(t *testing.T) {
 func TestSMSLoginRequiresCode(t *testing.T) {
 	codes := &smsCodeStub{}
 	handler := &authHandler{customers: &authRepositoryStub{}, smsCodes: codes}
-
 	recorder := httptest.NewRecorder()
-	handler.smsLogin(recorder, newSMSLoginRequest(`{"mobile":"13800138000","code":""}`))
+
+	handler.smsLogin(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/auth/sms/login",
+		strings.NewReader(`{"mobile":"13800138000","code":""}`)))
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", recorder.Code)
@@ -58,54 +55,102 @@ func TestSMSLoginRequiresCode(t *testing.T) {
 	}
 }
 
-// The handler must burn the code with the login scene and must never fall back to
-// creating an account: an unregistered mobile answers like a wrong code.
+// A valid code for a mobile that owns no account must answer like a wrong code and
+// must never fall back to creating an account.
 func TestSMSLoginConsumesLoginSceneAndDoesNotRegister(t *testing.T) {
-	if cache.RDB == nil {
-		t.Skip("redis is required for the login rate limiter")
-	}
-	mobile := "13800138000"
 	codes := &smsCodeStub{}
-	repository := &authRepositoryStub{phone: "", customer: nil}
-	handler := &authHandler{
-		customers: repository,
-		jwt:       auth.NewManager("access-secret-for-test", "refresh-secret-for-test", 3600, 86400),
-		smsCodes:  codes,
-	}
+	repository := &authRepositoryStub{}
+	handler := &authHandler{customers: repository, smsCodes: codes}
 
-	recorder := httptest.NewRecorder()
-	handler.smsLogin(recorder, newSMSLoginRequest(`{"mobile":"`+mobile+`","code":"112233"}`))
+	_, err := handler.verifySMSCodeAndLoadCustomer(context.Background(), "13800138000", "112233")
 
-	if len(codes.consumed) != 1 || codes.consumed[0] != mobile+"|login|112233" {
+	if len(codes.consumed) != 1 || codes.consumed[0] != "13800138000|login|112233" {
 		t.Fatalf("consumed = %v, want one login-scene consumption", codes.consumed)
 	}
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401 for an unregistered mobile", recorder.Code)
+	if !errors.Is(err, errSMSCodeRejected) {
+		t.Fatalf("err = %v, want the generic rejection", err)
 	}
 	if repository.created != 0 {
 		t.Fatalf("sms login created %d accounts, want 0", repository.created)
 	}
 }
 
+// A rejected code must stop before the account lookup: no timing or counter difference
+// between a registered and an unregistered mobile.
 func TestSMSLoginStopsWhenCodeIsWrong(t *testing.T) {
-	if cache.RDB == nil {
-		t.Skip("redis is required for the login rate limiter")
-	}
-	codes := &smsCodeStub{fail: errors.New("验证码错误或已过期")}
+	codes := &smsCodeStub{fail: errors.New("code mismatch")}
 	repository := &authRepositoryStub{phone: "13800138000", customer: &domain.Customer{ID: 7, Status: 1}}
-	handler := &authHandler{
-		customers: repository,
-		jwt:       auth.NewManager("access-secret-for-test", "refresh-secret-for-test", 3600, 86400),
-		smsCodes:  codes,
-	}
+	handler := &authHandler{customers: repository, smsCodes: codes}
 
-	recorder := httptest.NewRecorder()
-	handler.smsLogin(recorder, newSMSLoginRequest(`{"mobile":"13800138000","code":"000000"}`))
+	_, err := handler.verifySMSCodeAndLoadCustomer(context.Background(), "13800138000", "000000")
 
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", recorder.Code)
+	if !errors.Is(err, errSMSCodeRejected) {
+		t.Fatalf("err = %v, want the generic rejection", err)
 	}
 	if repository.phoneLookups != 0 {
 		t.Fatalf("account looked up %d times before the code was accepted", repository.phoneLookups)
 	}
+	if repository.created != 0 {
+		t.Fatalf("sms login created %d accounts, want 0", repository.created)
+	}
+}
+
+func TestSMSLoginAcceptsRegisteredActiveCustomer(t *testing.T) {
+	codes := &smsCodeStub{}
+	want := &domain.Customer{ID: 9, Status: 1}
+	repository := &authRepositoryStub{phone: "13800138000", customer: want}
+	handler := &authHandler{customers: repository, smsCodes: codes}
+
+	got, err := handler.verifySMSCodeAndLoadCustomer(context.Background(), "13800138000", "112233")
+
+	if err != nil {
+		t.Fatalf("verifySMSCodeAndLoadCustomer returned error: %v", err)
+	}
+	if got != want {
+		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestSMSLoginRejectsDisabledCustomer(t *testing.T) {
+	codes := &smsCodeStub{}
+	repository := &authRepositoryStub{phone: "13800138000", customer: &domain.Customer{ID: 9, Status: 0}}
+	handler := &authHandler{customers: repository, smsCodes: codes}
+
+	_, err := handler.verifySMSCodeAndLoadCustomer(context.Background(), "13800138000", "112233")
+
+	if !errors.Is(err, errSMSCodeRejected) {
+		t.Fatalf("err = %v, want the generic rejection for a disabled account", err)
+	}
+}
+
+func TestSMSLoginReportsMissingVerificationService(t *testing.T) {
+	handler := &authHandler{customers: &authRepositoryStub{}}
+
+	_, err := handler.verifySMSCodeAndLoadCustomer(context.Background(), "13800138000", "112233")
+
+	if !errors.Is(err, errVerificationUnavailable) {
+		t.Fatalf("err = %v, want errVerificationUnavailable", err)
+	}
+}
+
+func TestSMSLoginPropagatesLookupFailure(t *testing.T) {
+	repository := &failingLookup{err: gorm.ErrInvalidDB}
+	handler := &authHandler{customers: repository, smsCodes: &smsCodeStub{}}
+
+	_, err := handler.verifySMSCodeAndLoadCustomer(context.Background(), "13800138000", "112233")
+
+	if !errors.Is(err, gorm.ErrInvalidDB) {
+		t.Fatalf("err = %v, want the lookup failure", err)
+	}
+}
+
+// failingLookup fails before reaching the shared stub, so the handler can be checked
+// for a 500 rather than a rejection.
+type failingLookup struct {
+	authRepositoryStub
+	err error
+}
+
+func (f *failingLookup) FindByPhone(context.Context, string) (*domain.Customer, error) {
+	return nil, f.err
 }

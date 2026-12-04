@@ -176,9 +176,35 @@ func (h *authHandler) userLogin(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusUnauthorized, "账号或密码错误")
 }
 
+// errSMSCodeRejected is the single answer for a wrong code, an expired code and an
+// unknown or disabled account: the caller must not be able to tell them apart.
+var errSMSCodeRejected = errors.New("手机号或验证码错误")
+
+// errVerificationUnavailable reports a missing verification backend.
+var errVerificationUnavailable = errors.New("验证码服务暂不可用")
+
+// verifySMSCodeAndLoadCustomer burns a login-scene code and resolves the account that
+// owns the mobile. The code is consumed before the lookup so a burnt code can never
+// become an account-existence oracle, and no account is ever created here.
+func (h *authHandler) verifySMSCodeAndLoadCustomer(ctx context.Context, mobile, code string) (*domain.Customer, error) {
+	if h.smsCodes == nil {
+		return nil, errVerificationUnavailable
+	}
+	if err := h.smsCodes.ConsumeSMSCode(ctx, mobile, "login", code); err != nil {
+		return nil, errSMSCodeRejected
+	}
+	customer, err := h.customers.FindByPhone(ctx, mobile)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if err != nil || customer == nil || customer.Status != 1 {
+		return nil, errSMSCodeRejected
+	}
+	return customer, nil
+}
+
 // smsLogin authenticates with a mobile number and a login-scene SMS code. It never
-// creates accounts and never reveals whether a mobile is registered: an unknown or
-// disabled account is answered exactly like a wrong code.
+// creates accounts and never reveals whether a mobile is registered.
 func (h *authHandler) smsLogin(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Mobile       string `json:"mobile"`
@@ -207,13 +233,12 @@ func (h *authHandler) smsLogin(w http.ResponseWriter, r *http.Request) {
 	if !h.allowLoginAttempt(w, r, rateKey) {
 		return
 	}
-	if h.smsCodes == nil {
-		writeError(w, http.StatusServiceUnavailable, "验证码服务暂不可用")
+	customer, err := h.verifySMSCodeAndLoadCustomer(r.Context(), mobile, code)
+	switch {
+	case errors.Is(err, errVerificationUnavailable):
+		writeError(w, http.StatusServiceUnavailable, errVerificationUnavailable.Error())
 		return
-	}
-	// Consume first: a burnt code never becomes an account-existence oracle, and a
-	// failed lookup below reports the same message as a wrong code.
-	if err := h.smsCodes.ConsumeSMSCode(r.Context(), mobile, "login", code); err != nil {
+	case errors.Is(err, errSMSCodeRejected):
 		if !h.recordCaptchaFailure(w, r, "user_login") {
 			return
 		}
@@ -226,20 +251,10 @@ func (h *authHandler) smsLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusTooManyRequests, "登录失败次数过多，请 15 分钟后重试")
 			return
 		}
-		writeError(w, http.StatusUnauthorized, "手机号或验证码错误")
+		writeError(w, http.StatusUnauthorized, errSMSCodeRejected.Error())
 		return
-	}
-	customer, err := h.customers.FindByPhone(r.Context(), mobile)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	case err != nil:
 		writeError(w, http.StatusInternalServerError, "查询账号失败")
-		return
-	}
-	if err != nil || customer == nil || customer.Status != 1 {
-		if !h.recordCaptchaFailure(w, r, "user_login") {
-			return
-		}
-		_, _ = h.jwt.RecordLoginFailure(r.Context(), rateKey)
-		writeError(w, http.StatusUnauthorized, "手机号或验证码错误")
 		return
 	}
 	_ = h.jwt.ClearLoginFailures(r.Context(), rateKey)
