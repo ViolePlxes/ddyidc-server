@@ -15,6 +15,10 @@ type CatalogModel struct {
 	PublicName  string `json:"publicName"`
 	Mapped      bool   `json:"mapped"`
 	InPlan      bool   `json:"inPlan"`
+	Context     string `json:"contextWindow,omitempty"`
+	MaxOutput   string `json:"maxOutput,omitempty"`
+	MetaSource  string `json:"metaSource,omitempty"`
+	MetaUpdated string `json:"metaUpdatedAt,omitempty"`
 }
 
 // UpstreamModels 读取本地缓存的网宿模型目录（必要时自动同步一次）。
@@ -45,6 +49,8 @@ func (s *Service) UpstreamModels(ctx context.Context) ([]CatalogModel, error) {
 		out = append(out, CatalogModel{
 			ModelID: model.ModelID, Name: model.Name, Application: model.Application,
 			Trial: model.Trial, PublicName: public, Mapped: mapped,
+			Context: model.Context, MaxOutput: model.MaxOutput,
+			MetaSource: model.MetaSource, MetaUpdated: model.MetaUpdated,
 		})
 	}
 	return out, nil

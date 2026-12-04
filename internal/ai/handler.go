@@ -55,6 +55,7 @@ func (h *Handler) register(server *rest.Server) {
 		{Method: http.MethodGet, Path: "/admin/v1/ai/overview", Handler: h.adminOverview},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/models", Handler: h.adminModels},
 		{Method: http.MethodPost, Path: "/admin/v1/ai/models/sync", Handler: h.adminSyncModels},
+		{Method: http.MethodPut, Path: "/admin/v1/ai/models/:id/meta", Handler: h.adminModelMeta},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/model-config", Handler: h.adminModelConfig},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/logs", Handler: h.adminLogs},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/usage", Handler: h.adminUsage},
@@ -279,6 +280,37 @@ func (h *Handler) adminModelConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := h.service.ModelConfig(r.Context())
 	platformResult(w, value, err)
+}
+
+// adminModelMeta 覆盖单个模型的上下文/最大输出，覆盖后不再被同步刷新。
+func (h *Handler) adminModelMeta(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
+	modelID := strings.TrimSpace(pathvar.Vars(r)["id"])
+	if modelID == "" {
+		platformError(w, http.StatusBadRequest, StatusInvalidParam, "模型标识无效", ErrInvalidParam)
+		return
+	}
+	var in struct {
+		ContextWindow string `json:"contextWindow"`
+		MaxOutput     string `json:"maxOutput"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if len(in.ContextWindow) > 16 || len(in.MaxOutput) > 16 {
+		platformError(w, http.StatusBadRequest, StatusInvalidParam, "规格字段过长", ErrInvalidParam)
+		return
+	}
+	if err := h.service.UpdateModelMeta(r.Context(), modelID, in.ContextWindow, in.MaxOutput); err != nil {
+		platformResult(w, nil, err)
+		return
+	}
+	_ = h.service.audit(r.Context(), adminID, "model_meta_update", modelID,
+		map[string]any{"contextWindow": in.ContextWindow, "maxOutput": in.MaxOutput}, requestIP(r))
+	platformResult(w, map[string]any{"modelId": modelID}, nil)
 }
 
 func (h *Handler) adminLogs(w http.ResponseWriter, r *http.Request) {
