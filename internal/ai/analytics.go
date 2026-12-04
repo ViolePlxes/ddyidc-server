@@ -14,6 +14,7 @@ type CatalogModel struct {
 	Trial       bool   `json:"trial"`
 	PublicName  string `json:"publicName"`
 	Mapped      bool   `json:"mapped"`
+	Published   bool   `json:"published"`
 	InPlan      bool   `json:"inPlan"`
 	Context     string `json:"contextWindow,omitempty"`
 	MaxOutput   string `json:"maxOutput,omitempty"`
@@ -43,12 +44,21 @@ func (s *Service) UpstreamModels(ctx context.Context) ([]CatalogModel, error) {
 	for public, upstream := range mapping {
 		reverse[upstream] = public
 	}
+	published := map[string]bool{}
+	for _, modelID := range stored.Published {
+		published[modelID] = true
+	}
+	usePublished := len(published) > 0
 	out := make([]CatalogModel, 0, len(stored.Models))
 	for _, model := range stored.Models {
 		public, mapped := reverse[model.ModelID]
+		visible := mapped
+		if usePublished {
+			visible = published[model.ModelID]
+		}
 		out = append(out, CatalogModel{
 			ModelID: model.ModelID, Name: model.Name, Application: model.Application,
-			Trial: model.Trial, PublicName: public, Mapped: mapped,
+			Trial: model.Trial, PublicName: public, Mapped: mapped, Published: visible,
 			Context: model.Context, MaxOutput: model.MaxOutput,
 			MetaSource: model.MetaSource, MetaUpdated: model.MetaUpdated,
 		})
@@ -89,6 +99,9 @@ func (s *Service) Catalog(ctx context.Context, uid int64) ([]CatalogModel, error
 	accountOpen := hasPlan
 	out := make([]CatalogModel, 0, len(upstream))
 	for _, model := range upstream {
+		if !model.Published {
+			continue
+		}
 		// 模型广场以展示为主：未映射的模型也展示，只标记为不可调用。
 		model.InPlan = accountOpen && model.Mapped && (len(scope) == 0 || scope[model.ModelID])
 		if model.PublicName == "" {

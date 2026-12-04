@@ -55,6 +55,7 @@ func (h *Handler) register(server *rest.Server) {
 		{Method: http.MethodGet, Path: "/admin/v1/ai/overview", Handler: h.adminOverview},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/models", Handler: h.adminModels},
 		{Method: http.MethodPost, Path: "/admin/v1/ai/models/sync", Handler: h.adminSyncModels},
+		{Method: http.MethodPut, Path: "/admin/v1/ai/models/published", Handler: h.adminPublishModels},
 		{Method: http.MethodPut, Path: "/admin/v1/ai/models/:id/meta", Handler: h.adminModelMeta},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/model-config", Handler: h.adminModelConfig},
 		{Method: http.MethodGet, Path: "/admin/v1/ai/logs", Handler: h.adminLogs},
@@ -256,7 +257,28 @@ func (h *Handler) adminModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	syncedAt, total, _ := h.service.CatalogSyncedAt(r.Context())
-	platformResult(w, map[string]any{"list": value, "total": total, "syncedAt": syncedAt}, nil)
+	published, _ := h.service.PublishedModels(r.Context())
+	platformResult(w, map[string]any{"list": value, "total": total, "syncedAt": syncedAt, "published": published}, nil)
+}
+
+// adminPublishModels 设置客户端模型广场展示的模型名单。
+func (h *Handler) adminPublishModels(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Models []string `json:"models"`
+	}
+	if !decodeBody(w, r, &in) {
+		return
+	}
+	if err := h.service.UpdatePublishedModels(r.Context(), in.Models); err != nil {
+		platformResult(w, nil, err)
+		return
+	}
+	_ = h.service.audit(r.Context(), adminID, "model_publish", "catalog", map[string]any{"count": len(in.Models)}, requestIP(r))
+	platformResult(w, map[string]any{"published": in.Models}, nil)
 }
 
 // adminSyncModels 主动刷新本地模型目录（从网宿 OpenAPI 拉一次并落库）。

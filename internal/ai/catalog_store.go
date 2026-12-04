@@ -26,12 +26,13 @@ type storedModel struct {
 }
 
 type storedCatalog struct {
-	SyncedAt time.Time     `json:"syncedAt"`
-	Models   []storedModel `json:"models"`
+	SyncedAt  time.Time     `json:"syncedAt"`
+	Models    []storedModel `json:"models"`
+	Published []string      `json:"published,omitempty"`
 }
 
 // SyncModelCatalog 从网宿拉取一次模型目录并落到 system.system_configs。
-// 官方规格按种子补齐；管理端手动值优先，不会被同步覆盖。
+// 官方规格按种子补齐；管理端手动值优先，不会被同步覆盖；展示名单保持不变。
 func (s *Service) SyncModelCatalog(ctx context.Context) (int, time.Time, error) {
 	provider, _, err := s.providerFor(ctx)
 	if err != nil {
@@ -69,7 +70,7 @@ func (s *Service) SyncModelCatalog(ctx context.Context) (int, time.Time, error) 
 		}
 		models = append(models, item)
 	}
-	stored := storedCatalog{SyncedAt: now, Models: models}
+	stored := storedCatalog{SyncedAt: now, Models: models, Published: existing.Published}
 	if err := s.saveStoredCatalog(ctx, stored); err != nil {
 		return 0, time.Time{}, err
 	}
@@ -98,6 +99,45 @@ func (s *Service) UpdateModelMeta(ctx context.Context, modelID, contextWindow, m
 		return newError(404, ErrNotFoundCode, "模型不存在，请先同步模型目录")
 	}
 	return s.saveStoredCatalog(ctx, stored)
+}
+
+// UpdatePublishedModels 设置客户端模型广场展示的模型；空列表表示回退到「已映射」。
+func (s *Service) UpdatePublishedModels(ctx context.Context, models []string) error {
+	stored, err := s.loadStoredCatalog(ctx)
+	if err != nil {
+		return err
+	}
+	known := map[string]bool{}
+	for _, model := range stored.Models {
+		known[model.ModelID] = true
+	}
+	seen := map[string]bool{}
+	cleaned := make([]string, 0, len(models))
+	for _, model := range models {
+		model = strings.TrimSpace(model)
+		if model == "" || seen[model] || !known[model] {
+			continue
+		}
+		seen[model] = true
+		cleaned = append(cleaned, model)
+	}
+	if len(cleaned) > 500 {
+		return invalidParam("展示模型数量过多")
+	}
+	stored.Published = cleaned
+	return s.saveStoredCatalog(ctx, stored)
+}
+
+// PublishedModels 返回当前展示名单（可能为空）。
+func (s *Service) PublishedModels(ctx context.Context) ([]string, error) {
+	stored, err := s.loadStoredCatalog(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if stored.Published == nil {
+		return []string{}, nil
+	}
+	return stored.Published, nil
 }
 
 func (s *Service) saveStoredCatalog(ctx context.Context, stored storedCatalog) error {
