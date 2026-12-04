@@ -13,9 +13,13 @@ type authRepositoryStub struct {
 	phone        string
 	customer     *domain.Customer
 	phoneLookups int
+	created      int
 }
 
-func (r *authRepositoryStub) Create(context.Context, *domain.Customer) error { return nil }
+func (r *authRepositoryStub) Create(context.Context, *domain.Customer) error {
+	r.created++
+	return nil
+}
 func (r *authRepositoryStub) Update(context.Context, *domain.Customer) error { return nil }
 func (r *authRepositoryStub) Delete(context.Context, int64) error            { return nil }
 func (r *authRepositoryStub) FindByID(context.Context, int64) (*domain.Customer, error) {

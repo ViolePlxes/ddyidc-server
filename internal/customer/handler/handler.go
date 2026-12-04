@@ -93,6 +93,7 @@ func RegisterAuthHandlers(server *rest.Server, customers repository.Repository, 
 	}
 	server.AddRoutes([]rest.Route{
 		{Method: http.MethodPost, Path: "/api/v1/auth/login", Handler: h.userLogin},
+		{Method: http.MethodPost, Path: "/api/v1/auth/sms/login", Handler: h.smsLogin},
 		{Method: http.MethodPost, Path: "/api/v1/auth/refresh", Handler: h.refreshLogin},
 		{Method: http.MethodGet, Path: "/api/v1/auth/devices", Handler: h.loginDevices},
 		{Method: http.MethodDelete, Path: "/api/v1/auth/devices/:id", Handler: h.revokeLoginDevice},
@@ -173,6 +174,76 @@ func (h *authHandler) userLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeError(w, http.StatusUnauthorized, "账号或密码错误")
+}
+
+// smsLogin authenticates with a mobile number and a login-scene SMS code. It never
+// creates accounts and never reveals whether a mobile is registered: an unknown or
+// disabled account is answered exactly like a wrong code.
+func (h *authHandler) smsLogin(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Mobile       string `json:"mobile"`
+		Code         string `json:"code"`
+		RememberMe   bool   `json:"rememberMe"`
+		CaptchaGrant string `json:"captchaGrant"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&input); err != nil {
+		writeError(w, http.StatusBadRequest, "登录参数格式错误")
+		return
+	}
+	mobile := strings.TrimSpace(input.Mobile)
+	code := strings.TrimSpace(input.Code)
+	if !validMainlandMobile(mobile) {
+		writeError(w, http.StatusBadRequest, "请输入正确的中国大陆手机号")
+		return
+	}
+	if code == "" {
+		writeError(w, http.StatusBadRequest, "请输入手机验证码")
+		return
+	}
+	if !h.checkCaptcha(w, r, "user_login", input.CaptchaGrant) {
+		return
+	}
+	rateKey := "smslogin:" + clientIP(r) + ":" + mobile
+	if !h.allowLoginAttempt(w, r, rateKey) {
+		return
+	}
+	if h.smsCodes == nil {
+		writeError(w, http.StatusServiceUnavailable, "验证码服务暂不可用")
+		return
+	}
+	// Consume first: a burnt code never becomes an account-existence oracle, and a
+	// failed lookup below reports the same message as a wrong code.
+	if err := h.smsCodes.ConsumeSMSCode(r.Context(), mobile, "login", code); err != nil {
+		if !h.recordCaptchaFailure(w, r, "user_login") {
+			return
+		}
+		locked, rateErr := h.jwt.RecordLoginFailure(r.Context(), rateKey)
+		if rateErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "登录保护服务暂不可用")
+			return
+		}
+		if locked {
+			writeError(w, http.StatusTooManyRequests, "登录失败次数过多，请 15 分钟后重试")
+			return
+		}
+		writeError(w, http.StatusUnauthorized, "手机号或验证码错误")
+		return
+	}
+	customer, err := h.customers.FindByPhone(r.Context(), mobile)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		writeError(w, http.StatusInternalServerError, "查询账号失败")
+		return
+	}
+	if err != nil || customer == nil || customer.Status != 1 {
+		if !h.recordCaptchaFailure(w, r, "user_login") {
+			return
+		}
+		_, _ = h.jwt.RecordLoginFailure(r.Context(), rateKey)
+		writeError(w, http.StatusUnauthorized, "手机号或验证码错误")
+		return
+	}
+	_ = h.jwt.ClearLoginFailures(r.Context(), rateKey)
+	h.writeCustomerLogin(w, r, customer, input.RememberMe)
 }
 
 func (h *authHandler) adminLogin(w http.ResponseWriter, r *http.Request) {
