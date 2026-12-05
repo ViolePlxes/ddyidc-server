@@ -1,6 +1,4 @@
 {
-  "055_production_lock_email.sql": "1450155761fe6181e8968da9994d1c0b8805cdc98646837c1b0395a9bc5cd608",
-  "054_instance_product_controls.sql": "aa591cddcafd48c40a921ad9e436ab6e31f90b123fecaf660a79212a03f4a34b",
   "001_baseline.sql": "210f1fedc0972f9839a48238837f6ecd1b92aafce9934fc3b533bc38e635dc23",
   "002_auth_version.sql": "d33310e9df24be5402ccf6e2d048727613faee4eaeace74d78dc16f28372a707",
   "003_ticket_uploads.sql": "24e85099e12d6fe8dd609539b29dc9c49a3428dfe7032d03e2dc47417763e2cf",
@@ -54,6 +52,8 @@
   "051_notification_ticket_reads.sql": "f67b02859c9f9184df5df5a7f3a970d10d3d7dcf50a607578a20c06043975b78",
   "052_notification_role_permissions.sql": "628f2dac318e589b76ff26d341b9065cd0082b4bf957366c9f1f1f7356734589",
   "053_renewal_quote_evidence.sql": "892d8506ab5ebaf79108e75bc5f69bf47eff3ec933f0e4e7af933c8458deeeee",
+  "054_instance_product_controls.sql": "aa591cddcafd48c40a921ad9e436ab6e31f90b123fecaf660a79212a03f4a34b",
+  "055_production_lock_email.sql": "1450155761fe6181e8968da9994d1c0b8805cdc98646837c1b0395a9bc5cd608",
   "056_resource_reclamation.sql": "01dde2000d4bfe88769cb399c58da8a7613c7fba22a33b4b1ea3dc4168629125",
   "057_domain_navigation.sql": "11a0a2f705e4efdc34df7d6315c4475c767bb48d9c10e49f217dc042f2d7cb1a",
   "058_domain_service.sql": "51f4a3ed29e115b86c43ea2362e853e9a57effc5937225d2dea8aca19dafa213",
@@ -75,5 +75,6 @@
   "073_supplier_rate_limit.sql": "9d5b994d4efc0a7798eb4268a258f959345b0591cc35359a1ddb6572a51aef13",
   "074_product_spec_packages.sql": "47943c167425b38384767311fab5f325c3e0167e4132ae6438402cc2e44a4a8c",
   "075_upstream_package_mappings.sql": "f2e53a2650ced6300d34aeaf06a4b81b4c41aab6cbd36d157bcace127807e31f",
-  "076_ai_module.sql": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8"
+  "076_ai_module.sql": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8",
+  "077_product_group_badge.sql": "9f6c670837ece6a0c284e1558816b75c70b1b41be7e472d6bf5454fc21db4d48"
 }
