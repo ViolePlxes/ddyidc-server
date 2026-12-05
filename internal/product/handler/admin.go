@@ -13,11 +13,31 @@ import (
 )
 
 type groupInput struct {
-	Name        string `json:"name"`
-	ParentID    string `json:"parentId"`
-	Status      *uint8 `json:"status"`
-	Icon        string `json:"icon"`
-	Description string `json:"description"`
+	Name            string `json:"name"`
+	ParentID        string `json:"parentId"`
+	Status          *uint8 `json:"status"`
+	Icon            string `json:"icon"`
+	Description     string `json:"description"`
+	BadgeText       string `json:"badgeText"`
+	BadgeVariant    string `json:"badgeVariant"`
+	BadgeAppearance string `json:"badgeAppearance"`
+}
+
+// badgeVariants mirrors the Kumo Badge colour tokens we accept from the admin form.
+var badgeVariants = map[string]bool{
+	"": true, "primary": true, "secondary": true, "error": true, "warning": true,
+	"success": true, "info": true, "beta": true, "outline": true, "red": true,
+	"green": true, "neutral": true, "orange": true, "purple": true, "teal": true,
+	"teal-subtle": true, "blue": true,
+}
+
+var badgeAppearances = map[string]bool{"": true, "filled": true, "dot": true}
+
+func normalizeGroupBadge(input *groupInput) (string, string, string) {
+	text := strings.TrimSpace(input.BadgeText)
+	variant := strings.ToLower(strings.TrimSpace(input.BadgeVariant))
+	appearance := strings.ToLower(strings.TrimSpace(input.BadgeAppearance))
+	return text, variant, appearance
 }
 
 func decodeAdminJSON(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -113,6 +133,23 @@ func validateGroupInput(w http.ResponseWriter, input *groupInput) (int64, uint8,
 		writeError(w, http.StatusBadRequest, "当前商品分组表不支持描述字段")
 		return 0, 0, false
 	}
+	badgeText, badgeVariant, badgeAppearance := normalizeGroupBadge(input)
+	if len([]rune(badgeText)) > 16 {
+		writeError(w, http.StatusBadRequest, "分类徽标文字最多 16 个字符")
+		return 0, 0, false
+	}
+	if !badgeVariants[badgeVariant] {
+		writeError(w, http.StatusBadRequest, "分类徽标颜色无效")
+		return 0, 0, false
+	}
+	if !badgeAppearances[badgeAppearance] {
+		writeError(w, http.StatusBadRequest, "分类徽标样式无效")
+		return 0, 0, false
+	}
+	if badgeText == "" && (badgeVariant != "" || badgeAppearance != "") {
+		writeError(w, http.StatusBadRequest, "请填写分类徽标文字")
+		return 0, 0, false
+	}
 	parentID, err := parseOptionalID(input.ParentID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "父分组 ID 无效")
@@ -138,7 +175,9 @@ func (h *publicHandler) createGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	group := &domain.ProductGroup{ParentID: parentID, Name: input.Name, Icon: input.Icon, Status: status}
+	badgeText, badgeVariant, badgeAppearance := normalizeGroupBadge(&input)
+	group := &domain.ProductGroup{ParentID: parentID, Name: input.Name, Icon: input.Icon, Status: status,
+		BadgeText: badgeText, BadgeVariant: badgeVariant, BadgeAppearance: badgeAppearance}
 	err := h.products.CreateAdminGroup(r.Context(), group)
 	writeAdminMutation(w, group, err, "创建商品分组失败")
 }
@@ -157,7 +196,8 @@ func (h *publicHandler) updateGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err = h.products.UpdateAdminGroup(r.Context(), id, input.Name, input.Icon, status)
+	badgeText, badgeVariant, badgeAppearance := normalizeGroupBadge(&input)
+	err = h.products.UpdateAdminGroup(r.Context(), id, input.Name, input.Icon, status, badgeText, badgeVariant, badgeAppearance)
 	writeAdminMutation(w, map[string]bool{"updated": true}, err, "更新商品分组失败")
 }
 

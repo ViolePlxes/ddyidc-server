@@ -7,15 +7,20 @@ import (
 )
 
 type ProductGroup struct {
-	ID        int64     `gorm:"column:id;primaryKey" json:"id,string"`
-	TenantID  int64     `gorm:"column:tenant_id" json:"tenantId,string"`
-	ParentID  int64     `gorm:"column:parent_id" json:"parentId,string"`
-	Name      string    `gorm:"column:name" json:"name"`
-	Icon      string    `gorm:"column:icon" json:"icon"`
-	Sort      int       `gorm:"column:sort" json:"sort"`
-	Status    uint8     `gorm:"column:status" json:"status"`
-	CreatedAt time.Time `gorm:"column:created_at" json:"createdAt"`
-	UpdatedAt time.Time `gorm:"column:updated_at" json:"updatedAt"`
+	ID       int64  `gorm:"column:id;primaryKey" json:"id,string"`
+	TenantID int64  `gorm:"column:tenant_id" json:"tenantId,string"`
+	ParentID int64  `gorm:"column:parent_id" json:"parentId,string"`
+	Name     string `gorm:"column:name" json:"name"`
+	Icon     string `gorm:"column:icon" json:"icon"`
+	// BadgeText, BadgeVariant and BadgeAppearance drive the Kumo Badge shown beside the
+	// category on the ordering page. Empty text hides the badge.
+	BadgeText       string    `gorm:"column:badge_text" json:"badgeText"`
+	BadgeVariant    string    `gorm:"column:badge_variant" json:"badgeVariant"`
+	BadgeAppearance string    `gorm:"column:badge_appearance" json:"badgeAppearance"`
+	Sort            int       `gorm:"column:sort" json:"sort"`
+	Status          uint8     `gorm:"column:status" json:"status"`
+	CreatedAt       time.Time `gorm:"column:created_at" json:"createdAt"`
+	UpdatedAt       time.Time `gorm:"column:updated_at" json:"updatedAt"`
 }
 
 func (ProductGroup) TableName() string { return "product.product_groups" }
@@ -81,20 +86,20 @@ func (v *ProductConfig) BeforeCreate(_ *gorm.DB) error {
 // independent from upstream configoptions: configoptions describe provisioning
 // choices, while these rows describe the catalogue offer shown to customers.
 type ProductSpec struct {
-	ID                 int64     `gorm:"column:id;primaryKey" json:"id,string"`
-	ProductID          int64     `gorm:"column:product_id" json:"productId,string"`
-	Name               string    `gorm:"column:name" json:"name"`
-	VCPU               int       `gorm:"column:vcpu" json:"vcpu"`
-	Memory             string    `gorm:"column:memory" json:"memory"`
-	OSFamily           string    `gorm:"column:os_family" json:"osFamily"`
-	ProcessorModel     string    `gorm:"column:processor_model" json:"processorModel"`
-	ProcessorFrequency string    `gorm:"column:processor_frequency" json:"processorFrequency"`
-	Defense            string    `gorm:"column:defense" json:"defense"`
-	UpstreamBandwidth  string    `gorm:"column:upstream_bandwidth" json:"upstreamBandwidth"`
-	DownstreamRate     string    `gorm:"column:downstream_rate" json:"downstreamRate"`
-	Stock              *int      `gorm:"column:stock" json:"stock"`
-	PriceMode          string    `gorm:"column:price_mode" json:"priceMode"`
-	Price              float64   `gorm:"column:price;type:decimal(12,2)" json:"price"`
+	ID                 int64   `gorm:"column:id;primaryKey" json:"id,string"`
+	ProductID          int64   `gorm:"column:product_id" json:"productId,string"`
+	Name               string  `gorm:"column:name" json:"name"`
+	VCPU               int     `gorm:"column:vcpu" json:"vcpu"`
+	Memory             string  `gorm:"column:memory" json:"memory"`
+	OSFamily           string  `gorm:"column:os_family" json:"osFamily"`
+	ProcessorModel     string  `gorm:"column:processor_model" json:"processorModel"`
+	ProcessorFrequency string  `gorm:"column:processor_frequency" json:"processorFrequency"`
+	Defense            string  `gorm:"column:defense" json:"defense"`
+	UpstreamBandwidth  string  `gorm:"column:upstream_bandwidth" json:"upstreamBandwidth"`
+	DownstreamRate     string  `gorm:"column:downstream_rate" json:"downstreamRate"`
+	Stock              *int    `gorm:"column:stock" json:"stock"`
+	PriceMode          string  `gorm:"column:price_mode" json:"priceMode"`
+	Price              float64 `gorm:"column:price;type:decimal(12,2)" json:"price"`
 	// PackageKey and UpstreamConfig exist only on supplier-backed specifications.
 	// UpstreamConfig holds the order options this specification pins
 	// ({"203":"1","301":"2004"}), so ordering a specification reproduces exactly the

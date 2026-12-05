@@ -90,5 +90,9 @@
   "076_ai_module.sql": {
     "sha256": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8",
     "rollbackCompatible": true
+  },
+  "077_product_group_badge.sql": {
+    "sha256": "9f6c670837ece6a0c284e1558816b75c70b1b41be7e472d6bf5454fc21db4d48",
+    "rollbackCompatible": true
   }
 }
