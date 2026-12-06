@@ -74,12 +74,11 @@ func (h *publicHandler) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stock, cycle := product.Stock, product.Cycle
-	infoSource, warning := "local", ""
+	warning := ""
 	if product.SupplierID != "" && product.UpstreamProductID > 0 && h.upstream != nil {
-		infoSource = "snapshot"
 		warning = "实时商品信息暂时不可用，当前显示已保存的信息"
 		if detail, upstreamErr := h.upstream.GetProductDetail(product.SupplierID, product.UpstreamProductID); upstreamErr == nil && detail != nil && detail.ID == product.UpstreamProductID {
-			infoSource, warning = "upstream", ""
+			warning = ""
 			for key, value := range detail.Config {
 				config[key] = value
 			}
@@ -113,16 +112,15 @@ func (h *publicHandler) detail(w http.ResponseWriter, r *http.Request) {
 			spec.Price = product.Price
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id": product.ID, "groupId": product.GroupID, "parentGroupId": product.ParentGroupID,
-		"infoSource": infoSource, "warning": warning, "readOnly": outbound.DetailReadOnly(),
-		"groupName": product.GroupName, "sort": product.Sort,
-		"name": product.Name, "summary": product.Summary, "description": product.Description,
-		"moduleType": "实例", "price": product.Price, "cycle": cycle, "stock": stock, "config": publicConfig(config),
-		"configMode": configMode, "configOptions": configOptions, "specs": publicSpecs(specs),
-		"catalogSpec": publicSpec(view.Spec), "upstreamStock": view.UpstreamStock,
-		"configurable": product.SupplierID != "" && product.SupplierID != "0" && product.UpstreamProductID > 0,
-	})
+	writeJSON(w, http.StatusOK, publicProductDetail(publicDetailFields{
+		ID: product.ID, GroupID: product.GroupID, ParentGroupID: product.ParentGroupID,
+		Name: product.Name, Summary: product.Summary, Description: product.Description,
+		GroupName: product.GroupName, Sort: product.Sort, Price: product.Price, Cycle: cycle, Stock: stock,
+		Warning: warning, ReadOnly: outbound.DetailReadOnly(),
+		Config: publicConfig(config), ConfigMode: configMode, ConfigOptions: configOptions,
+		Specs: publicSpecs(specs), CatalogSpec: publicSpec(view.Spec),
+		Configurable: product.SupplierID != "" && product.SupplierID != "0" && product.UpstreamProductID > 0,
+	}))
 }
 
 func parseProductPathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -368,15 +366,54 @@ func publicSpecs(values []*domain.ProductSpec) []map[string]any {
 	}
 	return out
 }
+
+// publicDetailFields is the storefront detail contract. It carries no supplier, upstream
+// product, module or upstream stock information: those describe the upstream binding and must
+// not leave the server (see publicleak_test.go).
+type publicDetailFields struct {
+	ID            string
+	GroupID       string
+	ParentGroupID string
+	Name          string
+	Summary       string
+	Description   string
+	GroupName     string
+	Warning       string
+	ConfigMode    string
+	Cycle         string
+	Price         float64
+	Sort          int
+	Stock         *int
+	Config        map[string]string
+	ConfigOptions []upstreamcontracts.ConfigOption
+	Specs         []map[string]any
+	CatalogSpec   map[string]any
+	Configurable  bool
+	ReadOnly      bool
+}
+
+func publicProductDetail(f publicDetailFields) map[string]any {
+	out := map[string]any{
+		"id": f.ID, "groupId": f.GroupID, "parentGroupId": f.ParentGroupID,
+		"warning": f.Warning, "readOnly": f.ReadOnly,
+		"groupName": f.GroupName, "sort": f.Sort,
+		"name": f.Name, "summary": f.Summary, "description": f.Description,
+		"price": f.Price, "cycle": f.Cycle, "stock": f.Stock, "config": f.Config,
+		"configMode": f.ConfigMode, "configOptions": f.ConfigOptions, "specs": f.Specs,
+		"catalogSpec": f.CatalogSpec, "configurable": f.Configurable,
+	}
+	return out
+}
+
 func publicProducts(values []*repository.PublicProduct) []map[string]any {
 	out := make([]map[string]any, 0, len(values))
 	for _, v := range values {
-		item := map[string]any{"id": v.ID, "groupId": v.GroupID, "parentGroupId": v.ParentGroupID, "groupName": v.GroupName, "name": v.Name, "moduleType": "实例", "stock": v.Stock, "summary": v.Summary, "description": v.Description, "price": v.Price, "cycle": v.Cycle, "sort": v.Sort, "configurable": v.SupplierID != "" && v.SupplierID != "0" && v.UpstreamProductID > 0}
+		// Storefront fields only: no supplier, upstream product or module identifiers
+		// leave this projection, so a customer cannot map a product to its supplier.
+		item := map[string]any{"id": v.ID, "groupId": v.GroupID, "parentGroupId": v.ParentGroupID, "groupName": v.GroupName, "name": v.Name, "stock": v.Stock, "summary": v.Summary, "description": v.Description, "price": v.Price, "cycle": v.Cycle, "sort": v.Sort, "configurable": v.SupplierID != "" && v.SupplierID != "0" && v.UpstreamProductID > 0}
 		if v.CatalogSpec != nil {
 			item["catalogSpec"] = publicSpec(*v.CatalogSpec)
 		}
-		// Stock is part of the existing storefront availability contract.
-		item["upstreamStock"] = v.UpstreamStock
 		out = append(out, item)
 	}
 	return out
