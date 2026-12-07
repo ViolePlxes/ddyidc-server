@@ -24,8 +24,12 @@ func TestRevisionFingerprintIgnoresHeartbeat(t *testing.T) {
 	if strings.Contains(revision, "MAX(updated_at)") || strings.Contains(revision, "DATE_FORMAT") {
 		t.Fatalf("revision still depends on timestamps: %s", revision)
 	}
-	if strings.Count(revision, "CRC32") != 6 {
-		t.Fatalf("revision must fingerprint six sources, got %d: %s", strings.Count(revision, "CRC32"), revision)
+	// Six sources, plus the bounded durable-task key, all fold into the same hash.
+	if count := strings.Count(revision, "SUM(CRC32("); count != 6 {
+		t.Fatalf("revision must fingerprint six sources, got %d", count)
+	}
+	if !strings.Contains(revision, "CRC32(COALESCE(s.payload,''))") {
+		t.Fatal("durable tasks must be keyed by a bounded payload digest")
 	}
 	for _, stateColumn := range []string{"COALESCE(s.status,'')", "COALESCE(s.state,'')", "COALESCE(s.delivery_status,'')"} {
 		if !strings.Contains(revision, stateColumn) {
