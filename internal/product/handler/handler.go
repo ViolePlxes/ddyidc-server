@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	domain "ddyidc/internal/product/domain"
+	"ddyidc/internal/product/modelcategory"
 	repository "ddyidc/internal/product/repository"
 	upstreamcontracts "ddyidc/internal/upstream/provider/contracts"
 	upstream "ddyidc/internal/upstream/service"
@@ -112,6 +113,16 @@ func (h *publicHandler) detail(w http.ResponseWriter, r *http.Request) {
 			spec.Price = product.Price
 		}
 	}
+	// === 可拆卸：机型分类展示层 BEGIN（internal/product/modelcategory）===
+	// 仅当配置项里存在 cpu_model（目前只有 kkidc）时才生效；其他供应商原样返回。
+	// 关闭开关：DDYIDC_CPU_MODEL_CATEGORY=off；删除本块 + 该包 + 迁移 080 即完全还原。
+	if names := modelcategory.ModelNames(configOptions); len(names) > 0 {
+		if supplierID, convErr := strconv.ParseInt(product.SupplierID, 10, 64); convErr == nil {
+			configOptions = modelcategory.Apply(configOptions, modelcategory.Load(r.Context(), supplierID, names))
+		}
+	}
+	// === 可拆卸：机型分类展示层 END ===
+
 	writeJSON(w, http.StatusOK, publicProductDetail(publicDetailFields{
 		ID: product.ID, GroupID: product.GroupID, ParentGroupID: product.ParentGroupID,
 		Name: product.Name, Summary: product.Summary, Description: product.Description,

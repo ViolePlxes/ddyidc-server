@@ -38,6 +38,7 @@ import (
 	"ddyidc/internal/points"
 	"ddyidc/internal/portal"
 	producthandler "ddyidc/internal/product/handler"
+	"ddyidc/internal/product/modelcategory"
 	productrepo "ddyidc/internal/product/repository"
 	"ddyidc/internal/promocoupon"
 	"ddyidc/internal/pushtransfer"
@@ -811,6 +812,11 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	})
 
 	producthandler.RegisterPublicHandlers(server, repositories.Product, upstreamservice.Default)
+
+	// === 可拆卸：机型分类展示层 BEGIN（internal/product/modelcategory）===
+	// 给显示层绑定数据库；DDYIDC_CPU_MODEL_CATEGORY=off 时内部直接跳过。
+	modelcategory.Bind(db.G)
+	// === 可拆卸：机型分类展示层 END ===
 	// System route registration remains separate until its transport contract
 	// is finalized.
 }

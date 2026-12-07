@@ -102,5 +102,9 @@
   "079_reconcile_exceptions.sql": {
     "sha256": "a394db7139a03903b3cd7b9fcec2c6b85c5659ab18be78ac4cc99f4267479dc8",
     "rollbackCompatible": true
+  },
+  "080_cpu_model_categories.sql": {
+    "sha256": "5090c59dc0a38b6e1acf7f8d866f19e752b4a8fa40ff61f164f97176541d0fcb",
+    "rollbackCompatible": true
   }
 }

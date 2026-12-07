@@ -76,14 +76,21 @@ type ConfigOption struct {
 }
 
 type ConfigOptionValue struct {
-	Children   []ConfigOptionValue `json:"children,omitempty"`
-	ID         int                 `json:"id,string"`
-	Name       string              `json:"name"`
-	Price      float64             `json:"price"`
-	PriceKnown *bool               `json:"priceKnown,omitempty"`
-	Min        float64             `json:"min,omitempty"`
-	Max        float64             `json:"max,omitempty"`
-	Step       float64             `json:"step,omitempty"`
+	// 可拆卸：机型分类展示层（internal/product/modelcategory）。为空时序列化结果与旧版一致，
+	// 其他供应商永远不会填这五个字段。
+	GroupName        string              `json:"groupName,omitempty"`
+	GroupDescription string              `json:"groupDescription,omitempty"`
+	BadgeText        string              `json:"badgeText,omitempty"`
+	BadgeVariant     string              `json:"badgeVariant,omitempty"`
+	GroupSort        int                 `json:"groupSort,omitempty"`
+	Children         []ConfigOptionValue `json:"children,omitempty"`
+	ID               int                 `json:"id,string"`
+	Name             string              `json:"name"`
+	Price            float64             `json:"price"`
+	PriceKnown       *bool               `json:"priceKnown,omitempty"`
+	Min              float64             `json:"min,omitempty"`
+	Max              float64             `json:"max,omitempty"`
+	Step             float64             `json:"step,omitempty"`
 }
 
 // ImageGroup preserves the finance order-page operating-system hierarchy.

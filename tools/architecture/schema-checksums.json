@@ -78,5 +78,6 @@
   "076_ai_module.sql": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8",
   "077_product_group_badge.sql": "9f6c670837ece6a0c284e1558816b75c70b1b41be7e472d6bf5454fc21db4d48",
   "078_billing_ledger.sql": "0831f4728ceb969ea63318dd20386e4e30570fca94b29a44e0fb08107fdb137b",
-  "079_reconcile_exceptions.sql": "a394db7139a03903b3cd7b9fcec2c6b85c5659ab18be78ac4cc99f4267479dc8"
+  "079_reconcile_exceptions.sql": "a394db7139a03903b3cd7b9fcec2c6b85c5659ab18be78ac4cc99f4267479dc8",
+  "080_cpu_model_categories.sql": "5090c59dc0a38b6e1acf7f8d866f19e752b4a8fa40ff61f164f97176541d0fcb"
 }
