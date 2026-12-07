@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS payment.reconcile_exceptions (
+  id BIGINT NOT NULL PRIMARY KEY,
+  run_id VARCHAR(32) NOT NULL,
+  channel VARCHAR(16) NOT NULL,
+  kind VARCHAR(24) NOT NULL,
+  out_trade_no VARCHAR(64) NOT NULL DEFAULT '',
+  channel_trade_no VARCHAR(64) NOT NULL DEFAULT '',
+  local_amount BIGINT NOT NULL DEFAULT 0,
+  channel_amount BIGINT NOT NULL DEFAULT 0,
+  local_status VARCHAR(16) NOT NULL DEFAULT '',
+  channel_status VARCHAR(16) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'open',
+  resolved_by BIGINT NOT NULL DEFAULT 0,
+  resolved_at DATETIME(3) NULL,
+  note VARCHAR(255) NOT NULL DEFAULT '',
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  UNIQUE KEY uk_reconcile_line (run_id, kind, out_trade_no, channel_trade_no),
+  KEY idx_reconcile_run (run_id, status),
+  KEY idx_reconcile_order (out_trade_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

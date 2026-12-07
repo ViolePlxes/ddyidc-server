@@ -98,5 +98,9 @@
   "078_billing_ledger.sql": {
     "sha256": "0831f4728ceb969ea63318dd20386e4e30570fca94b29a44e0fb08107fdb137b",
     "rollbackCompatible": true
+  },
+  "079_reconcile_exceptions.sql": {
+    "sha256": "a394db7139a03903b3cd7b9fcec2c6b85c5659ab18be78ac4cc99f4267479dc8",
+    "rollbackCompatible": true
   }
 }
