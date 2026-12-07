@@ -940,5 +940,9 @@
   "ddyidc/internal/billing/ledger/TestLedgerReverseOnceMySQL": {
     "disposition": "isolated_suite_required",
     "verification": "Run the isolated suite against a disposable officially migrated MySQL; a reversal above the original is refused, the first reversal balances the period to zero and a second reversal is rejected."
+  },
+  "ddyidc/internal/payment/reconcile/TestReconcileRunStoresFourClassesMySQL": {
+    "disposition": "isolated_suite_required",
+    "verification": "Run the isolated suite against a disposable officially migrated MySQL; a statement with one matching, one amount-different, one status-different and one channel-only trade must store four exceptions, a repeated run must add none, and resolving twice must close once."
   }
 }

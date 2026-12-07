@@ -32,6 +32,7 @@ import (
 	orderrepo "ddyidc/internal/order/repository"
 	orderservice "ddyidc/internal/order/service"
 	paymenthandler "ddyidc/internal/payment/handler"
+	reconcile "ddyidc/internal/payment/reconcile"
 	paymentrepo "ddyidc/internal/payment/repository"
 	paymentservice "ddyidc/internal/payment/service"
 	"ddyidc/internal/points"
@@ -721,6 +722,7 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	paymentSvc.SetRenewalRecovery(instanceSvc.ReconcileRenewal)
 	paymentSvc.SetRenewalPreflight(instanceSvc.VerifyRenewalPayment)
 	admintodo.RegisterProductWorkflows(server, db.G, jwt, paymentSvc)
+	reconcile.Register(server, db.G, jwt)
 	invoicehandler.RegisterHandlers(server, invoiceapi.NewApplication(db.G, map[string]invoiceapi.PaymentAdapter{
 		"order": {Checkout: func(ctx context.Context, user, id int64, channel, mode string) (any, error) {
 			return invoiceAdapterResult(paymentSvc.CreateOrder(ctx, user, id, channel, mode))
