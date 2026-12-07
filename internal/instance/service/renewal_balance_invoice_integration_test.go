@@ -71,10 +71,10 @@ func openRenewalBalanceDB(t *testing.T) *gorm.DB {
 
 type renewalBalanceScenario struct {
 	customer, supplierID, productID, hostID, orderID, renewalID int64
-	host                                                         dom.Host
-	renewal                                                      Renewal
-	provider                                                     *invoicePreparingProvider
-	service                                                      *Service
+	host                                                        dom.Host
+	renewal                                                     Renewal
+	provider                                                    *invoicePreparingProvider
+	service                                                     *Service
 }
 
 func seedRenewalBalanceScenario(t *testing.T, db *gorm.DB, base int64, invoice string) *renewalBalanceScenario {
@@ -153,11 +153,11 @@ func TestRenewalBalanceAfterInvoicePreparationMySQL(t *testing.T) {
 	if err := db.Where("id=?", s.renewalID).Take(&stored).Error; err != nil {
 		t.Fatal(err)
 	}
-	if stored.State != "invoiced_verified" || stored.InvoiceID != "SUP-900006" {
-		t.Fatalf("renewal state=%q invoice=%q", stored.State, stored.InvoiceID)
+	if stored.State != "unpaid" || stored.InvoiceID != "" {
+		t.Fatalf("renewal must stay unpaid until the executor prepares the invoice: state=%q invoice=%q", stored.State, stored.InvoiceID)
 	}
-	if got := s.provider.prepared(); got != 1 {
-		t.Fatalf("supplier invoice prepared %d times", got)
+	if got := s.provider.prepared(); got != 0 {
+		t.Fatalf("supplier invoice prepared %d times before the executor ran", got)
 	}
 	s.assertDebits(t, db, 1)
 	var jobs int64
@@ -170,7 +170,7 @@ func TestRenewalBalanceAfterInvoicePreparationMySQL(t *testing.T) {
 	if status := s.orderStatus(t, db); status != 2 {
 		t.Fatalf("order status=%d", status)
 	}
-	t.Log("prepared supplier invoice + balance debit: one debit, one durable task, order paid, renewal keeps invoiced_verified for the worker")
+	t.Log("balance debit: one debit, one durable task, order paid, no supplier invoice before the executor")
 }
 
 // TestRenewalBalanceAfterInvoicePreparationRetryMySQL covers the state left
@@ -188,8 +188,8 @@ func TestRenewalBalanceAfterInvoicePreparationRetryMySQL(t *testing.T) {
 	if err := db.Where("id=?", s.renewalID).Take(&failed).Error; err != nil {
 		t.Fatal(err)
 	}
-	if failed.State != "invoiced_verified" || failed.InvoiceID != "SUP-910006" {
-		t.Fatalf("after failed debit state=%q invoice=%q", failed.State, failed.InvoiceID)
+	if failed.State != "unpaid" || failed.InvoiceID != "" {
+		t.Fatalf("failed debit state=%q invoice=%q", failed.State, failed.InvoiceID)
 	}
 	s.assertDebits(t, db, 0)
 	if status := s.orderStatus(t, db); status != 1 {
@@ -199,14 +199,14 @@ func TestRenewalBalanceAfterInvoicePreparationRetryMySQL(t *testing.T) {
 	if err := s.service.PayRenewalBalance(ctx, s.customer, s.hostID, s.orderID, "127.0.0.1"); err != nil {
 		t.Fatalf("retry after funding: %v", err)
 	}
-	if got := s.provider.prepared(); got != 1 {
-		t.Fatalf("retry created %d supplier invoices", got)
+	if got := s.provider.prepared(); got != 0 {
+		t.Fatalf("retry created %d supplier invoices before the executor ran", got)
 	}
 	s.assertDebits(t, db, 1)
 	if status := s.orderStatus(t, db); status != 2 {
 		t.Fatalf("retry order status=%d", status)
 	}
-	t.Log("failed debit keeps the prepared invoice; a funded retry charges once and reuses the same supplier invoice")
+	t.Log("failed debit leaves no invoice behind; a funded retry charges exactly once")
 }
 
 // TestRenewalBalanceLayerInvoiceGuardMySQL pins the ledger guard itself: an
