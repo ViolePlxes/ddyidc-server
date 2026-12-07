@@ -21,17 +21,21 @@ import (
 
 // A dismissal applies to one observed generation of a work item. It never
 // rewrites payment/delivery/renewal state or erases the original failure.
+//
+// The generation is a fingerprint of the rows and their states, not of their timestamps: the
+// upgrade reconciler rewrites updated_at every couple of minutes while a supplier result is
+// unknown, and a heartbeat must not resurrect a work item an operator already dismissed.
 func manualProductRevisionSQL() string {
-	aggregate := func(table, predicate string) string {
-		return "(SELECT CONCAT(COUNT(*),':',COALESCE(DATE_FORMAT(MAX(updated_at),'%Y-%m-%d %H:%i:%s.%f'),'')) FROM " + table + " WHERE " + predicate + ")"
+	aggregate := func(table, predicate, stateColumn string) string {
+		return "(SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(id,'=',COALESCE(" + stateColumn + ",'')))),0),':',COALESCE(MAX(id),0)) FROM " + table + " WHERE " + predicate + ")"
 	}
 	return "SHA2(CONCAT(q.source,':',q.id,':',q.customer_id,':'," +
-		"CASE WHEN q.source='instance' THEN " + aggregate("instance.instance_events", "instance_id=CAST(q.id AS UNSIGNED) AND status=3 AND event_type IN ("+manualProductEventTypes+")") + " ELSE '' END,':'," +
-		"CASE WHEN q.source='instance' THEN " + aggregate("instance.instance_renewals", "instance_id=CAST(q.id AS UNSIGNED) AND state IN ('uncertain','failed','verifying')") + " ELSE '' END,':'," +
-		"CASE WHEN q.source='instance' THEN " + aggregate("instance.instance_upgrades", "instance_id=CAST(q.id AS UNSIGNED) AND state IN ('creating','paying','uncertain','verifying')") + " ELSE '' END,':'," +
-		aggregate("`order`.delivery_units", "((q.source='instance' AND instance_id=CAST(q.id AS UNSIGNED)) OR (q.source='order' AND order_item_id=CAST(q.id AS UNSIGNED))) AND status IN ('unknown','failed')") + ",':'," +
-		"CASE WHEN q.source='order' THEN " + aggregate("`order`.order_items", "id=CAST(q.id AS UNSIGNED)") + " ELSE '' END,':'," +
-		aggregate("system.durable_tasks", "kind='post_payment' AND status IN ('unknown','failed') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.customerId'))=q.customer_id AND ((JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessType'))='order' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessId'))=q.order_id) OR (JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessType'))='order_unit' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessId')) IN (SELECT CAST(d.id AS CHAR) FROM `order`.delivery_units d WHERE (q.source='instance' AND d.instance_id=CAST(q.id AS UNSIGNED)) OR (q.source='order' AND d.order_item_id=CAST(q.id AS UNSIGNED)))))") +
+		"CASE WHEN q.source='instance' THEN " + aggregate("instance.instance_events", "instance_id=CAST(q.id AS UNSIGNED) AND status=3 AND event_type IN ("+manualProductEventTypes+")", "status") + " ELSE '' END,':'," +
+		"CASE WHEN q.source='instance' THEN " + aggregate("instance.instance_renewals", "instance_id=CAST(q.id AS UNSIGNED) AND state IN ('uncertain','failed','verifying')", "state") + " ELSE '' END,':'," +
+		"CASE WHEN q.source='instance' THEN " + aggregate("instance.instance_upgrades", "instance_id=CAST(q.id AS UNSIGNED) AND state IN ('creating','paying','uncertain','verifying')", "state") + " ELSE '' END,':'," +
+		aggregate("`order`.delivery_units", "((q.source='instance' AND instance_id=CAST(q.id AS UNSIGNED)) OR (q.source='order' AND order_item_id=CAST(q.id AS UNSIGNED))) AND status IN ('unknown','failed')", "status") + ",':'," +
+		"CASE WHEN q.source='order' THEN " + aggregate("`order`.order_items", "id=CAST(q.id AS UNSIGNED)", "delivery_status") + " ELSE '' END,':'," +
+		aggregate("system.durable_tasks", "kind='post_payment' AND status IN ('unknown','failed') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.customerId'))=q.customer_id AND ((JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessType'))='order' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessId'))=q.order_id) OR (JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessType'))='order_unit' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.businessId')) IN (SELECT CAST(d.id AS CHAR) FROM `order`.delivery_units d WHERE (q.source='instance' AND d.instance_id=CAST(q.id AS UNSIGNED)) OR (q.source='order' AND d.order_item_id=CAST(q.id AS UNSIGNED)))))", "status") +
 		"),256)"
 }
 
