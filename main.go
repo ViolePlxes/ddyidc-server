@@ -717,6 +717,7 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	*cronStarts = append(*cronStarts, instanceSvc.StartRenewalMaintenance, instanceSvc.StartExpirySyncMaintenance, instanceSvc.StartMachineRefundMaintenance, instanceSvc.StartUpgradeMaintenance, instanceSvc.StartDeliveryConsistencyMaintenance, instanceSvc.StartUnpaidPaymentRecovery)
 	durableDispatcher := paymentservice.NewDeferredDurableDispatcher(db.G, paymentCoordinator{notifier: notifyManager, groups: groupbuySvc, instances: instanceSvc, certification: certificationSvc, orders: orderSvc, marketplace: marketplaceSvc, cdnsell: cdnsellPaymentSvc, domains: domainSvc})
 	*cronStarts = append(*cronStarts, durableDispatcher.Start)
+	*cronStarts = append(*cronStarts, func(ctx context.Context) { reconcile.StartDailyConsistency(ctx, db.G) })
 	paymentSvc := paymentservice.NewService(repositories.Payment, paymentConfig, paymentChannels, durableDispatcher)
 	paymentSvc.SetRemoteDeliveryRecovery(orderSvc.ReconcileRemoteDelivery)
 	paymentSvc.SetRenewalRecovery(instanceSvc.ReconcileRenewal)
