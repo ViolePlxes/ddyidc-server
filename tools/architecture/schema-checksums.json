@@ -76,5 +76,6 @@
   "074_product_spec_packages.sql": "47943c167425b38384767311fab5f325c3e0167e4132ae6438402cc2e44a4a8c",
   "075_upstream_package_mappings.sql": "f2e53a2650ced6300d34aeaf06a4b81b4c41aab6cbd36d157bcace127807e31f",
   "076_ai_module.sql": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8",
-  "077_product_group_badge.sql": "9f6c670837ece6a0c284e1558816b75c70b1b41be7e472d6bf5454fc21db4d48"
+  "077_product_group_badge.sql": "9f6c670837ece6a0c284e1558816b75c70b1b41be7e472d6bf5454fc21db4d48",
+  "078_billing_ledger.sql": "0831f4728ceb969ea63318dd20386e4e30570fca94b29a44e0fb08107fdb137b"
 }

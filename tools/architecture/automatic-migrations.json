@@ -94,5 +94,9 @@
   "077_product_group_badge.sql": {
     "sha256": "9f6c670837ece6a0c284e1558816b75c70b1b41be7e472d6bf5454fc21db4d48",
     "rollbackCompatible": true
+  },
+  "078_billing_ledger.sql": {
+    "sha256": "0831f4728ceb969ea63318dd20386e4e30570fca94b29a44e0fb08107fdb137b",
+    "rollbackCompatible": true
   }
 }
