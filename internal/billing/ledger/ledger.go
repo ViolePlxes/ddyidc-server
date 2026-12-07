@@ -55,7 +55,7 @@ func billItemsTable() string { return "billing.bill_items" }
 func billsTable() string     { return "billing.bills" }
 
 // PeriodOf returns the natural month a line belongs to.
-func PeriodOf(at time.Time) string { return at.UTC().Format("2006-01") }
+func PeriodOf(at time.Time) string { return at.UTC().Format("200601") }
 
 func validate(entry Entry) error {
 	if entry.CustomerID <= 0 || entry.Kind == "" || entry.AmountCents == 0 {
@@ -104,9 +104,9 @@ func touchBill(ctx context.Context, tx *gorm.DB, entry Entry, at time.Time) erro
 	period := PeriodOf(at)
 	billNo := fmt.Sprintf("B%s-%d", period, entry.CustomerID)
 	return tx.WithContext(ctx).Exec(
-		"INSERT INTO "+billsTable()+"(bill_no,customer_id,period,total_amount,paid_amount,status,generated_at,created_at,updated_at) "+
-			"VALUES(?,?,?,0,0,'open',?,?,?) ON DUPLICATE KEY UPDATE updated_at=VALUES(updated_at)",
-		billNo, entry.CustomerID, period, at, at, at,
+		"INSERT INTO "+billsTable()+"(id,bill_no,customer_id,period,total_amount,paid_amount,status,generated_at,created_at,updated_at) "+
+			"VALUES(?,?,?,?,0,0,2,?,?,?) ON DUPLICATE KEY UPDATE updated_at=VALUES(updated_at)",
+		snowflake.GenID(), billNo, entry.CustomerID, period, at, at, at,
 	).Error
 }
 
@@ -181,7 +181,7 @@ func Items(ctx context.Context, db *gorm.DB, customerID int64, period string) ([
 	if period == "" {
 		err = db.WithContext(ctx).Raw(base+" ORDER BY created_at,id", customerID).Scan(&rows).Error
 	} else {
-		err = db.WithContext(ctx).Raw(base+" AND DATE_FORMAT(created_at,'%Y-%m')=? ORDER BY created_at,id", customerID, period).Scan(&rows).Error
+		err = db.WithContext(ctx).Raw(base+" AND DATE_FORMAT(created_at,'%Y%m')=? ORDER BY created_at,id", customerID, period).Scan(&rows).Error
 	}
 	if err != nil {
 		return nil, err

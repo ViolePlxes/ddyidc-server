@@ -17,7 +17,7 @@ func ledgerFixture(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := testenv.MySQL(t)
 	for _, statement := range []string{
-		"CREATE TABLE IF NOT EXISTS billing.bills(id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,bill_no VARCHAR(64) NOT NULL UNIQUE,customer_id BIGINT NOT NULL,period VARCHAR(7) NOT NULL,total_amount BIGINT NOT NULL DEFAULT 0,paid_amount BIGINT NOT NULL DEFAULT 0,status VARCHAR(16) NOT NULL DEFAULT 'open',generated_at DATETIME(3) NULL,due_at DATETIME(3) NULL,paid_at DATETIME(3) NULL,created_at DATETIME(3) NOT NULL,updated_at DATETIME(3) NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS billing.bills(id BIGINT UNSIGNED NOT NULL PRIMARY KEY,bill_no VARCHAR(32) NOT NULL,customer_id BIGINT UNSIGNED NOT NULL,period CHAR(6) NOT NULL,total_amount BIGINT DEFAULT 0,paid_amount BIGINT DEFAULT 0,status TINYINT UNSIGNED DEFAULT 1,generated_at DATETIME NULL,due_at DATETIME NULL,paid_at DATETIME NULL,created_at DATETIME NOT NULL,updated_at DATETIME NOT NULL,UNIQUE KEY uk_bill_no(bill_no),UNIQUE KEY uk_customer_period(customer_id,period))",
 		"CREATE TABLE IF NOT EXISTS billing.bill_items(id BIGINT NOT NULL PRIMARY KEY,bill_id BIGINT NOT NULL DEFAULT 0,customer_id BIGINT NOT NULL DEFAULT 0,order_id BIGINT NOT NULL DEFAULT 0,order_item_id BIGINT NOT NULL DEFAULT 0,kind VARCHAR(24) NOT NULL DEFAULT '',instance_id BIGINT NOT NULL DEFAULT 0,product_name VARCHAR(128) NOT NULL DEFAULT '',duration BIGINT NOT NULL DEFAULT 0,amount BIGINT NOT NULL DEFAULT 0,ref_reversal_of BIGINT NOT NULL DEFAULT 0,created_at DATETIME(3) NOT NULL,updated_at DATETIME(3) NOT NULL,UNIQUE KEY uk_bill_item_source(kind,order_id,order_item_id),KEY idx_bill_item_customer(customer_id,created_at),KEY idx_bill_item_reversal(ref_reversal_of))",
 	} {
 		if err := db.Exec(statement).Error; err != nil {
@@ -40,7 +40,7 @@ func TestLedgerAppendIsIdempotentMySQL(t *testing.T) {
 		t.Fatalf("duplicate append created=%v err=%v, want created=false", created, err)
 	}
 
-	items, err := Items(ctx, db, 880001, "2026-12")
+	items, err := Items(ctx, db, 880001, "202612")
 	if err != nil {
 		t.Fatal(err)
 	}

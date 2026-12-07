@@ -44,6 +44,9 @@ func acceptPaymentTx(tx *gorm.DB, id, customerID, amountCents int64, payType *ui
 	if e = invoice.AcceptSourcePaymentTx(tx, "order", id, customerID, balance.Money(amountCents), fmt.Sprint("order:", id), at); e != nil {
 		return false, e
 	}
+	if e = appendOrderLedgerTx(tx, id, customerID, amountCents, at); e != nil {
+		return false, e
+	}
 	return true, nil
 }
 
@@ -66,6 +69,9 @@ func AcceptBalancePaymentTx(tx *gorm.DB, id, customerID, amountCents int64, at t
 		return false, r.Error
 	}
 	if e = invoice.AcceptSourcePaymentTx(tx, "order", id, customerID, balance.Money(amountCents), fmt.Sprint("balance-order:", id), at); e != nil {
+		return false, e
+	}
+	if e = appendOrderLedgerTx(tx, id, customerID, amountCents, at); e != nil {
 		return false, e
 	}
 	return true, nil
@@ -123,6 +129,9 @@ func completeReviewedRefundTx(tx *gorm.DB, id, customerID, applicationID int64, 
 		return false, r.Error
 	}
 	if e := invoice.RecordReviewedRefundTx(tx, "order", id, customerID, applicationID, source, at); e != nil {
+		return false, e
+	}
+	if e := appendRefundLedgerTx(tx, id, customerID, applicationID, proof.Amount, at); e != nil {
 		return false, e
 	}
 	return true, nil

@@ -10,11 +10,11 @@ func TestPeriodOfUsesUTC(t *testing.T) {
 	// 2026-01-01 00:30 in +08:00 is still December in UTC, which keeps the period stable
 	// regardless of the operator time zone.
 	local := time.Date(2026, 1, 1, 0, 30, 0, 0, time.FixedZone("CST", 8*3600))
-	if got := PeriodOf(local); got != "2025-12" {
-		t.Fatalf("PeriodOf(%v) = %q, want 2025-12", local, got)
+	if got := PeriodOf(local); got != "202512" {
+		t.Fatalf("PeriodOf(%v) = %q, want 202512", local, got)
 	}
-	if got := PeriodOf(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)); got != "2026-12" {
-		t.Fatalf("PeriodOf december = %q, want 2026-12", got)
+	if got := PeriodOf(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)); got != "202612" {
+		t.Fatalf("PeriodOf december = %q, want 202612", got)
 	}
 }
 
