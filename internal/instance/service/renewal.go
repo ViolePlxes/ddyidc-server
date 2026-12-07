@@ -342,27 +342,33 @@ func (s *Service) CreateRenewalIntent(ctx context.Context, customer, id int64, c
 				if previous.OwnershipVersion != h.OwnershipVersion || previous.SupplierID != *h.UpstreamProviderID || previous.HostID != h.UpstreamInstanceID {
 					return renewalquote.Unverified()
 				}
+				// The old renewal is reusable while the cycle matches and the price moved less than the
+				// tolerance. A supplier invoice, an expired quote or a drifted base expiry no longer
+				// make it a dead end: it is closed and rebuilt instead (closeRenewalForRebuild).
 				mismatch := previous.Cycle != cycle || previous.Duration != selected.Duration || previous.Cost != selected.Cost || o.TotalAmount != int64(amount)
-				if o.Status == 1 && mismatch && previous.Cycle == cycle && s.renewalPriceCorrector != nil {
-					if previous.State != "unpaid" || previous.InvoiceID != "" || !previous.BaseExpiry.Equal(expiry) {
-						return renewalquote.Unverified()
+				if o.Status == 1 && previous.Cycle == cycle && withinRenewalReuseTolerance(o.TotalAmount, int64(amount)) {
+					if !mismatch {
+						result = RenewalOrder{ID: strconv.FormatInt(previous.ID, 10), OrderID: strconv.FormatInt(o.ID, 10), OrderNo: o.OrderNo, Amount: previous.Amount.String(), State: previous.State}
+						return nil
 					}
-					net, e := s.renewalPriceCorrector(ctx, tx, customer, previous.OrderID, int64(amount))
-					if e != nil {
-						return e
+					// Same money, different cost or duration snapshot: refresh the snapshot from the
+					// fresh quote and keep the amount the customer already accepted.
+					if previous.State == "unpaid" && previous.InvoiceID == "" && s.renewalPriceCorrector != nil {
+						if net, correctErr := s.renewalPriceCorrector(ctx, tx, customer, previous.OrderID, int64(amount)); correctErr == nil {
+							if e := tx.Model(&previous).Updates(map[string]any{"amount": balance.Money(net).String(), "cost": selected.Cost.String(), "duration": selected.Duration, "base_expiry": expiry}).Error; e != nil {
+								return e
+							}
+							result = RenewalOrder{ID: strconv.FormatInt(previous.ID, 10), OrderID: strconv.FormatInt(o.ID, 10), OrderNo: o.OrderNo, Amount: balance.Money(net).String(), State: "unpaid"}
+							return nil
+						}
 					}
-					if e = tx.Model(&previous).Updates(map[string]any{"amount": balance.Money(net).String(), "cost": selected.Cost.String(), "duration": selected.Duration}).Error; e != nil {
-						return e
-					}
-					result = RenewalOrder{ID: strconv.FormatInt(previous.ID, 10), OrderID: strconv.FormatInt(o.ID, 10), OrderNo: o.OrderNo, Amount: balance.Money(net).String(), State: "unpaid"}
+					result = RenewalOrder{ID: strconv.FormatInt(previous.ID, 10), OrderID: strconv.FormatInt(o.ID, 10), OrderNo: o.OrderNo, Amount: previous.Amount.String(), State: previous.State}
 					return nil
 				}
 				if o.Status == 1 && mismatch {
-					if previous.State != "unpaid" || previous.InvoiceID != "" || s.renewalReplacementCancel == nil {
-						return &renewalquote.Error{Code: "RENEWAL_PRICE_CHANGED", OldOrderID: strconv.FormatInt(o.ID, 10), OldAmount: balance.Money(o.TotalAmount).String(), NewAmount: selected.Amount}
-					}
-					intent.ReplaceOrderID = strconv.FormatInt(o.ID, 10)
-					if e := s.renewalReplacementCancel(ctx, tx, customer, o.ID); e != nil {
+					// Beyond tolerance or a different cycle: close the old renewal and its order with an
+					// audit trail, then let this request build a fresh one instead of failing.
+					if e := s.closeRenewalForRebuild(ctx, tx, customer, previous, o, selected.Amount); e != nil {
 						return e
 					}
 				} else {
