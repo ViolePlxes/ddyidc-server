@@ -932,5 +932,13 @@
   "ddyidc/internal/ai/TestRelayLoad": {
     "disposition": "manual_external_verification",
     "verification": "Operator-run loopback load test with AI_LOAD_TEST=1 (optionally AI_LOAD_STREAMS): 100-200 concurrent SSE streams must stay complete and keep relay extra TTFT p95 below 30ms. A skip is not a pass."
+  },
+  "ddyidc/internal/billing/ledger/TestLedgerAppendIsIdempotentMySQL": {
+    "disposition": "isolated_suite_required",
+    "verification": "Run the isolated suite against a disposable officially migrated MySQL; appending the same (kind, order, order item) twice must store one line and the period total must stay 4000 cents."
+  },
+  "ddyidc/internal/billing/ledger/TestLedgerReverseOnceMySQL": {
+    "disposition": "isolated_suite_required",
+    "verification": "Run the isolated suite against a disposable officially migrated MySQL; a reversal above the original is refused, the first reversal balances the period to zero and a second reversal is rejected."
   }
 }
