@@ -27,10 +27,14 @@ func TestRevisionFingerprintIgnoresHeartbeat(t *testing.T) {
 	if strings.Count(revision, "CRC32") != 6 {
 		t.Fatalf("revision must fingerprint six sources, got %d: %s", strings.Count(revision, "CRC32"), revision)
 	}
-	for _, stateColumn := range []string{"COALESCE(status,'')", "COALESCE(state,'')", "COALESCE(delivery_status,'')"} {
+	for _, stateColumn := range []string{"COALESCE(s.status,'')", "COALESCE(s.state,'')", "COALESCE(s.delivery_status,'')"} {
 		if !strings.Contains(revision, stateColumn) {
-			t.Fatalf("revision is missing the %s fingerprint: %s", stateColumn, revision)
+			t.Fatalf("revision is missing the %s fingerprint", stateColumn)
 		}
+	}
+	// Every subquery must qualify its columns, otherwise a correlated id becomes ambiguous.
+	if strings.Contains(revision, "CONCAT(id,") || strings.Contains(revision, "MAX(id)") {
+		t.Fatalf("revision still references an unqualified id")
 	}
 	if !strings.Contains(revision, "SHA2(") {
 		t.Fatalf("revision must stay a hash: %s", revision)
