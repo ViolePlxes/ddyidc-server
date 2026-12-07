@@ -305,6 +305,11 @@ func (s *Service) renewalTick(ctx context.Context) {
 	if s.db == nil {
 		return
 	}
+	// Close renewals nobody paid for before scanning auto-renew candidates: an overdue unpaid
+	// renewal used to block the same instance from being renewed again.
+	if expired := s.expireUnpaidRenewals(ctx); expired > 0 {
+		log.Printf("RENEWAL expired %d unpaid renewal(s)", expired)
+	}
 	s.reconcileAutoRenewAttempts(ctx)
 	// Paid renewals execute only through their transactional durable intention.
 	// Unknown outcomes remain visible for reconciliation, not minute-by-minute

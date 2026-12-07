@@ -1,5 +1,9 @@
 package admintodo
 
+// manualRenewalExpiryReason mirrors the instance service sweep: a renewal closed by the
+// unpaid-renewal TTL carries this last_error and stays visible while an invoice exists.
+const manualRenewalExpiryReason = "未支付超时自动关闭"
+
 // Keep revision inputs identical to the event types that can open this queue.
 const manualProductEventTypes = "'create','suspend','terminate','destroy','renew','sync_due_time','unsuspend'"
 
@@ -56,11 +60,20 @@ func taskText(alias, orderID string) string {
 	return `(SELECT CONVERT(NULLIF(t.safe_error,'') USING utf8mb4) COLLATE utf8mb4_unicode_ci FROM system.durable_tasks t WHERE t.kind='post_payment' AND t.status IN ('unknown','failed') AND JSON_UNQUOTE(JSON_EXTRACT(t.payload,'$.customerId'))=CAST(` + alias + `.customer_id AS CHAR) AND JSON_UNQUOTE(JSON_EXTRACT(t.payload,'$.businessType'))='order' AND JSON_UNQUOTE(JSON_EXTRACT(t.payload,'$.businessId'))=CAST(` + orderID + ` AS CHAR) ORDER BY t.updated_at DESC LIMIT 1)`
 }
 
+// expiredRenewalPredicate keeps an auto-closed renewal with a supplier invoice visible to
+// operations for a week: the invoice itself still needs a human decision at the supplier.
+func expiredRenewalPredicate(instance string) string {
+	return "EXISTS (SELECT 1 FROM instance.instance_renewals r WHERE r.instance_id=" + instance + ".id" +
+		" AND r.state='cancelled' AND COALESCE(r.invoice_id,'')<>''" +
+		" AND r.last_error='" + manualRenewalExpiryReason + "' AND r.updated_at>=NOW()-INTERVAL 7 DAY)"
+}
+
 // manualProductKind names the trigger that put the row in the queue: an upgrade awaiting
 // confirmation, a renewal awaiting verification, a failed delivery unit, or a failed event.
 func manualProductKind(instance string) string {
 	return "CASE" +
 		" WHEN EXISTS(SELECT 1 FROM instance.instance_upgrades u WHERE u.instance_id=" + instance + ".id AND u.state IN ('creating','paying','uncertain','verifying')) THEN 'upgrade'" +
+		" WHEN " + expiredRenewalPredicate(instance) + " THEN 'renewal_cancelled'" +
 		" WHEN EXISTS(SELECT 1 FROM instance.instance_renewals r WHERE r.instance_id=" + instance + ".id AND r.state IN ('uncertain','failed')) THEN 'renewal'" +
 		" WHEN EXISTS(SELECT 1 FROM `order`.delivery_units d WHERE d.instance_id=" + instance + ".id AND d.status IN ('unknown','failed')) THEN 'delivery'" +
 		" ELSE 'event' END"
@@ -69,7 +82,7 @@ func manualProductKind(instance string) string {
 // manualProductChangeNo is the change order / renewal that needs confirming.
 func manualProductChangeNo(instance string) string {
 	return "COALESCE((SELECT CAST(u.id AS CHAR) FROM instance.instance_upgrades u WHERE u.instance_id=" + instance + ".id AND u.state IN ('creating','paying','uncertain','verifying') ORDER BY u.id DESC LIMIT 1)," +
-		"(SELECT CAST(r.id AS CHAR) FROM instance.instance_renewals r WHERE r.instance_id=" + instance + ".id AND r.state IN ('uncertain','failed') ORDER BY r.id DESC LIMIT 1),'')"
+		"(SELECT CAST(r.id AS CHAR) FROM instance.instance_renewals r WHERE r.instance_id=" + instance + ".id AND (r.state IN ('uncertain','failed') OR (r.state='cancelled' AND COALESCE(r.invoice_id,'')<>'' AND r.last_error='" + manualRenewalExpiryReason + "' AND r.updated_at>=NOW()-INTERVAL 7 DAY)) ORDER BY r.updated_at DESC LIMIT 1),'')"
 }
 
 // manualProductTarget is the specification the pending change is moving to.
@@ -95,7 +108,7 @@ func manualProductProjection() string {
 		manualProductKind("i") + ` kind,` + manualProductChangeNo("i") + ` change_no,` + manualProductTarget("i") + ` target_name,` +
 		manualPaidYuan("o") + ` amount,CAST(i.order_id AS CHAR) order_id,CAST(i.id AS CHAR) instance_id,i.created_at,i.updated_at ` +
 		`FROM instance.instances i LEFT JOIN ` + "`order`" + `.orders o ON o.id=i.order_id ` +
-		`WHERE i.deleted_at IS NULL AND (EXISTS (SELECT 1 FROM ` + "`order`" + `.delivery_units d WHERE d.instance_id=i.id AND d.status IN ('unknown','failed')) OR EXISTS (SELECT 1 FROM instance.instance_renewals r WHERE r.instance_id=i.id AND r.state IN ('uncertain','failed')) OR EXISTS (SELECT 1 FROM instance.instance_upgrades u WHERE u.instance_id=i.id AND u.state IN ('creating','paying','uncertain','verifying')) OR EXISTS (SELECT 1 FROM instance.instance_events e WHERE e.instance_id=i.id AND e.status=3 AND e.event_type IN (` + manualProductEventTypes + `) AND NOT EXISTS(SELECT 1 FROM system.todo_event_resolutions z WHERE z.event_id=e.id)))`
+		`WHERE i.deleted_at IS NULL AND (EXISTS (SELECT 1 FROM ` + "`order`" + `.delivery_units d WHERE d.instance_id=i.id AND d.status IN ('unknown','failed')) OR EXISTS (SELECT 1 FROM instance.instance_renewals r WHERE r.instance_id=i.id AND r.state IN ('uncertain','failed')) OR EXISTS (SELECT 1 FROM instance.instance_upgrades u WHERE u.instance_id=i.id AND u.state IN ('creating','paying','uncertain','verifying')) OR EXISTS (SELECT 1 FROM instance.instance_events e WHERE e.instance_id=i.id AND e.status=3 AND e.event_type IN (` + manualProductEventTypes + `) AND NOT EXISTS(SELECT 1 FROM system.todo_event_resolutions z WHERE z.event_id=e.id)) OR ` + expiredRenewalPredicate("i") + `)`
 	order := `UNION ALL SELECT CAST(oi.id AS CHAR),'order',CAST(o.customer_id AS CHAR),oi.product_name,o.order_no,'review',` +
 		manualOrderReason() + `,` + manualOrderReasonSource() + `,'order','','',` + manualPaidYuan("o") + `,CAST(o.id AS CHAR),'',COALESCE(o.paid_at,o.created_at),oi.updated_at ` +
 		`FROM ` + "`order`" + `.orders o JOIN ` + "`order`" + `.order_items oi ON oi.order_id=o.id ` +
