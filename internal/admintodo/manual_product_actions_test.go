@@ -17,7 +17,7 @@ func manualProductFixtureDB(t *testing.T) *gorm.DB {
 	db := testenv.MySQL(t)
 	// Regular tables avoid MySQL temporary-table reopen limits in correlated queries.
 	statements := []string{
-		"CREATE TABLE IF NOT EXISTS instance.instance_upgrades(id BIGINT,instance_id BIGINT,order_id BIGINT,customer_id BIGINT,state VARCHAR(32),updated_at DATETIME(3))",
+		"CREATE TABLE IF NOT EXISTS instance.instance_upgrades(id BIGINT,instance_id BIGINT,order_id BIGINT,customer_id BIGINT,state VARCHAR(32),target_name VARCHAR(255) NULL,updated_at DATETIME(3))",
 		"CREATE TABLE IF NOT EXISTS customer.customer_realname(id BIGINT,customer_id BIGINT,name VARCHAR(64),status INT,updated_at DATETIME)",
 		"CREATE TABLE IF NOT EXISTS common.suppliers(id BIGINT,url VARCHAR(255))",
 		"CREATE TABLE IF NOT EXISTS `order`.unit_procurements(id BIGINT,order_id BIGINT,supplier_id BIGINT,upstream_order_id VARCHAR(100),status VARCHAR(32) DEFAULT 'pending',last_error VARCHAR(512) NULL,updated_at BIGINT NOT NULL DEFAULT 0)",
