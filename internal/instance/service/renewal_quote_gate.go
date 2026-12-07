@@ -8,7 +8,6 @@ import (
 	order "ddyidc/internal/order/domain"
 	"ddyidc/internal/shared/renewalquote"
 	"ddyidc/internal/shared/snowflake"
-	"ddyidc/internal/upstream/provider/contracts"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -179,25 +178,9 @@ func (s *Service) verifyRenewalPayment(ctx context.Context, customer, orderID in
 	if alreadyPaid {
 		return ctx, nil
 	}
-	if prep, ok := provider.(contracts.RenewalInvoicePreparer); ok && r.InvoiceID == "" {
-		invoice, costText, e := prep.PrepareRenewalInvoice(parseHostID(h.UpstreamInstanceID), r.Cycle, r.Duration)
-		if e != nil {
-			return ctx, errors.New("续费账单创建失败，请稍后重试或联系客服")
-		}
-		cost, e := billing.ParseMoney(costText)
-		if e != nil || cost <= 0 || cost > r.Cost {
-			return ctx, errors.New("续费金额与报价不一致，已停止付款")
-		}
-		// Never lose a supplier invoice that already exists: persist it from
-		// either payable state and refuse to continue if the row moved on.
-		persisted := s.db.WithContext(ctx).Model(&Renewal{}).Where("id=? AND state IN ('unpaid','invoiced_verified')", r.ID).Updates(map[string]any{"invoice_id": invoice, "cost": cost, "state": "invoiced_verified", "last_error": "", "updated_at": time.Now()})
-		if persisted.Error != nil {
-			return ctx, persisted.Error
-		}
-		if persisted.RowsAffected != 1 {
-			return ctx, errors.New("续费状态已变化，账单待核对，请刷新后重试")
-		}
-	}
+	// The supplier invoice is created by the executor after the money is committed
+	// (see renewal_execution: unpaid -> creating -> invoiced_verified), so an abandoned
+	// checkout never leaves an issued invoice behind.
 	return renewalquote.WithProof(ctx, evidence.ID), nil
 }
 
