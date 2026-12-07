@@ -36,7 +36,7 @@ func superAdmin(ctx context.Context, db *gorm.DB, id int64) bool {
 		return false
 	}
 	var count int64
-	return db.WithContext(ctx).Raw("SELECT COUNT(*) FROM admin.admins WHERE id=? AND is_super=1", id).Scan(&count).Error == nil && count > 0
+	return db.WithContext(ctx).Raw("SELECT COUNT(*) FROM system.admins WHERE id=? AND status=1 AND is_super=1", id).Scan(&count).Error == nil && count > 0
 }
 
 // RegisterAdmin exposes the 机型分类 editor. It is a separate registrar so the whole module can be
