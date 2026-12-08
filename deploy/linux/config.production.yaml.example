@@ -88,6 +88,17 @@ VisitAnalytics:
 Payment:
   AlipaySecretFile: /etc/ddyidc/secrets/alipay.json
 
+# CDN 售卖模块的上游接入参数。
+# 网宿 AK/SK 不在这里：只能通过后台「上游账号」写入数据库的加密列（ak_encrypted/sk_encrypted），
+# 配置文件里出现明文密钥属于事故级问题。
+CdnSell:
+  Wangsu:
+    Enabled: false
+    BaseUrl: https://open.chinanetcenter.com
+    # 单账号 300 次/5 分钟，进程内令牌桶按 1/s 留余量；提额后再调大。
+    Qps: 1
+    TimeoutSec: 30
+
 Update:
   GitPath: /usr/bin/git
   GoPath: /usr/local/go/bin/go

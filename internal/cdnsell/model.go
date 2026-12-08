@@ -16,20 +16,26 @@ const (
 )
 
 type UpstreamAccount struct {
-	ID              int64           `json:"id,string"`
-	Name            string          `json:"name"`
-	AccessKey       string          `gorm:"-" json:"accessKey,omitempty"`
-	SecretKey       string          `gorm:"-" json:"secretKey,omitempty"`
-	AKEncrypted     string          `gorm:"column:ak_encrypted" json:"-"`
-	SKEncrypted     string          `gorm:"column:sk_encrypted" json:"-"`
-	MaskedAccessKey string          `gorm:"-" json:"maskedAccessKey"`
-	Status          bool            `json:"status"`
-	Sort            int             `json:"sort"`
-	LastTestTime    *time.Time      `json:"lastTestTime"`
-	LastTestResult  json.RawMessage `json:"lastTestResult"`
-	APIMetrics      json.RawMessage `json:"apiMetrics"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	UpdatedAt       time.Time       `json:"updatedAt"`
+	ID   int64  `json:"id,string"`
+	Name string `json:"name"`
+	// Provider 是上游类型：kingsoft（默认，存量数据）| wangsu。
+	Provider        string `json:"provider"`
+	AccessKey       string `gorm:"-" json:"accessKey,omitempty"`
+	SecretKey       string `gorm:"-" json:"secretKey,omitempty"`
+	AKEncrypted     string `gorm:"column:ak_encrypted" json:"-"`
+	SKEncrypted     string `gorm:"column:sk_encrypted" json:"-"`
+	MaskedAccessKey string `gorm:"-" json:"maskedAccessKey"`
+	// APIKey 只有网宿上传证书需要（私钥必须用它加密），输入用；
+	// HasAPIKey 给前端显示"是否已配置"，密钥本身永不回显。
+	APIKey         string          `gorm:"-" json:"apiKey,omitempty"`
+	HasAPIKey      bool            `gorm:"-" json:"hasApiKey"`
+	Status         bool            `json:"status"`
+	Sort           int             `json:"sort"`
+	LastTestTime   *time.Time      `json:"lastTestTime"`
+	LastTestResult json.RawMessage `json:"lastTestResult"`
+	APIMetrics     json.RawMessage `json:"apiMetrics"`
+	CreatedAt      time.Time       `json:"createdAt"`
+	UpdatedAt      time.Time       `json:"updatedAt"`
 }
 type UpstreamPackage struct {
 	ID            int64     `json:"id,string"`

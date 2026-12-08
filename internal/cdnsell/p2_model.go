@@ -38,9 +38,11 @@ type DomainRecord struct {
 	SyncVersion      int64      `json:"syncVersion"`
 	SyncTime         *time.Time `json:"syncTime,omitempty"`
 	Enabled          bool       `json:"enabled"`
-	Deleted          bool       `json:"-"`
-	CreatedAt        time.Time  `json:"createdAt"`
-	UpdatedAt        time.Time  `json:"updatedAt"`
+	// AccountProvider 是域名所属上游的类型（kingsoft|wangsu），只用于展示"线路"，不落库。
+	AccountProvider string    `gorm:"-" json:"accountProvider,omitempty"`
+	Deleted         bool      `json:"-"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 type DomainInput struct {
