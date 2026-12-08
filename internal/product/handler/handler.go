@@ -30,6 +30,7 @@ func RegisterPublicHandlers(server *rest.Server, products repository.Repository,
 	server.AddRoutes([]rest.Route{
 		{Method: http.MethodGet, Path: "/api/v1/products", Handler: h.list},
 		{Method: http.MethodGet, Path: "/api/v1/products/:id", Handler: h.detail},
+		{Method: http.MethodGet, Path: "/api/v1/products/:id/sibling-models", Handler: h.siblingModels}, // 可拆卸：机型选项
 		{Method: http.MethodGet, Path: "/admin/v1/products", Handler: h.adminList},
 		{Method: http.MethodPut, Path: "/admin/v1/products/sort", Handler: h.sortProducts},
 		{Method: http.MethodPut, Path: "/admin/v1/products/move-group", Handler: h.moveProducts},
