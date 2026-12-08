@@ -90,5 +90,13 @@
   "076_ai_module.sql": {
     "sha256": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8",
     "rollbackCompatible": true
+  },
+  "077_cdnsell_wangsu.sql": {
+    "sha256": "27316d651586f9fe15c87a905c6ce434f73554dc0f8811f94910922d85b51eab",
+    "rollbackCompatible": true
+  },
+  "078_cdnsell_wangsu_api_key.sql": {
+    "sha256": "95febef1f17cb8b66276dab3e529236391091ebea5a283f4095587a5dd2fc1de",
+    "rollbackCompatible": true
   }
 }

@@ -75,5 +75,7 @@
   "073_supplier_rate_limit.sql": "9d5b994d4efc0a7798eb4268a258f959345b0591cc35359a1ddb6572a51aef13",
   "074_product_spec_packages.sql": "47943c167425b38384767311fab5f325c3e0167e4132ae6438402cc2e44a4a8c",
   "075_upstream_package_mappings.sql": "f2e53a2650ced6300d34aeaf06a4b81b4c41aab6cbd36d157bcace127807e31f",
-  "076_ai_module.sql": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8"
+  "076_ai_module.sql": "5736a1a818a9ec80476a66ae0f3b3da3834582e6a7a07d2483cc965b17887de8",
+  "077_cdnsell_wangsu.sql": "27316d651586f9fe15c87a905c6ce434f73554dc0f8811f94910922d85b51eab",
+  "078_cdnsell_wangsu_api_key.sql": "95febef1f17cb8b66276dab3e529236391091ebea5a283f4095587a5dd2fc1de"
 }
