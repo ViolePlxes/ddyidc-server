@@ -322,7 +322,18 @@ func (s selection) buyParams(months int, clientToken, encryptedPassword string) 
 	putInt(params, "cpu_num", s.plan.CPU.Int())
 	putInt(params, "memory", s.plan.Memory.Int())
 	putInt(params, "bill_method", s.plan.BillMethod.Int())
-	putInt(params, "bandwidth", optionInt(s.values, optBandwidth, s.plan.DefaultBandwidth.Int()))
+	// The published bandwidth picker is keyed per bill method (500 + bill method), while
+	// optBandwidth is only the historical slot. Reading the historical id dropped the
+	// customer's choice, so every quote and order silently used the plan default and the
+	// price never moved when the bandwidth slider did.
+	bandwidth := optionInt(s.values, bandwidthOptionID(s.plan.BillMethod.Int()), 0)
+	if bandwidth == 0 {
+		bandwidth = optionInt(s.values, optBandwidth, 0)
+	}
+	if bandwidth == 0 {
+		bandwidth = s.plan.DefaultBandwidth.Int()
+	}
+	putInt(params, "bandwidth", bandwidth)
 	putInt(params, "protect", optionInt(s.values, optProtect, s.plan.DefaultProtect.Int()))
 	putString(params, "client_token", clientToken)
 	putString(params, "password", encryptedPassword)
