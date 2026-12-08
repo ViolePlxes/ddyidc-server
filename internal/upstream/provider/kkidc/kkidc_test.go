@@ -1070,17 +1070,17 @@ func TestLegacySnapshotWithCPUAndMemoryStillResolves(t *testing.T) {
 	}
 }
 
-// The vendor sells the preinstalled security-agent templates as ordinary images, so the
-// picker passes every version the line did not exclude instead of dropping them here.
-func TestImagePickerKeepsEveryVersionTheLineAllows(t *testing.T) {
-	group := imageGroup{Name: "Ubuntu", Children: []imageVersion{
+// The vendor's preinstalled security-agent templates stay hidden: they ship a third-party
+// agent the platform does not resell. Versions the line excludes (CentOS 6.9 / 7.4 on line 9)
+// are dropped for the same reason as before.
+func TestImagePickerDropsAgentTemplatesAndExcludedVersions(t *testing.T) {
+	agent := imageGroup{Name: "Ubuntu", Children: []imageVersion{
 		{ID: "0207", Name: "Ubuntu_22.04_x64"},
 		{ID: "0208", Name: "Ubuntu_22.04_x64_\u5feb\u536b\u58eb"},
 	}}
 
-	kept := usableImages(group, 9)
-	if len(kept) != 2 {
-		t.Fatalf("usable images = %v, want both versions", kept)
+	if kept := usableImages(agent, 9); len(kept) != 1 || kept[0].ID != "0207" {
+		t.Fatalf("usable images = %v, want only the plain template", kept)
 	}
 
 	excluded := imageGroup{Name: "CentOS", Children: []imageVersion{
@@ -1092,7 +1092,6 @@ func TestImagePickerKeepsEveryVersionTheLineAllows(t *testing.T) {
 		t.Fatalf("usable images = %v, want only the version line 9 allows", kept)
 	}
 }
-
 func TestCatalogueCacheKeepsAQuoteToThreeCalls(t *testing.T) {
 	fake := newFakeUpstream(t)
 	clearCatalogueCache()

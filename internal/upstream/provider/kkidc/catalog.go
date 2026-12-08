@@ -417,7 +417,7 @@ func (p *Provider) lines(ctx context.Context) ([]lineEntry, error) {
 // excludedImageKeywords drop vendor images this platform does not sell. 快卫士 is
 // the vendor's preinstalled host-security agent; the reseller catalogue carries the
 // clean templates only, matching what the vendor's own import tool filters.
-var excludedImageKeywords = []string{}
+var excludedImageKeywords = []string{"快卫士"}
 
 func imageExcluded(name string) bool {
 	for _, keyword := range excludedImageKeywords {
