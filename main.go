@@ -812,6 +812,7 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	})
 
 	producthandler.RegisterPublicHandlers(server, repositories.Product, upstreamservice.Default)
+	producthandler.RegisterSpecFilterToggle(server, jwt) // 可拆卸：规格筛选开关
 
 	// === 可拆卸：机型分类展示层 BEGIN（internal/product/modelcategory）===
 	// 给显示层绑定数据库；DDYIDC_CPU_MODEL_CATEGORY=off 时内部直接跳过。

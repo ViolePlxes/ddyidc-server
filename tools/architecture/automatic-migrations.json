@@ -106,5 +106,9 @@
   "080_cpu_model_categories.sql": {
     "sha256": "5090c59dc0a38b6e1acf7f8d866f19e752b4a8fa40ff61f164f97176541d0fcb",
     "rollbackCompatible": true
+  },
+  "081_group_spec_filter.sql": {
+    "sha256": "73528e234644e3e2be6c5b51fb87962325fa0ca565e9a77b04f7f6e15d8d9b6a",
+    "rollbackCompatible": true
   }
 }

@@ -14,13 +14,15 @@ type ProductGroup struct {
 	Icon     string `gorm:"column:icon" json:"icon"`
 	// BadgeText, BadgeVariant and BadgeAppearance drive the Kumo Badge shown beside the
 	// category on the ordering page. Empty text hides the badge.
-	BadgeText       string    `gorm:"column:badge_text" json:"badgeText"`
-	BadgeVariant    string    `gorm:"column:badge_variant" json:"badgeVariant"`
-	BadgeAppearance string    `gorm:"column:badge_appearance" json:"badgeAppearance"`
-	Sort            int       `gorm:"column:sort" json:"sort"`
-	Status          uint8     `gorm:"column:status" json:"status"`
-	CreatedAt       time.Time `gorm:"column:created_at" json:"createdAt"`
-	UpdatedAt       time.Time `gorm:"column:updated_at" json:"updatedAt"`
+	BadgeText       string `gorm:"column:badge_text" json:"badgeText"`
+	BadgeVariant    string `gorm:"column:badge_variant" json:"badgeVariant"`
+	BadgeAppearance string `gorm:"column:badge_appearance" json:"badgeAppearance"`
+	// ShowSpecFilter 可拆卸：开启后订购页对该分组渲染机型/规格筛选，默认关闭。
+	ShowSpecFilter uint8     `gorm:"column:show_spec_filter" json:"showSpecFilter"`
+	Sort           int       `gorm:"column:sort" json:"sort"`
+	Status         uint8     `gorm:"column:status" json:"status"`
+	CreatedAt      time.Time `gorm:"column:created_at" json:"createdAt"`
+	UpdatedAt      time.Time `gorm:"column:updated_at" json:"updatedAt"`
 }
 
 func (ProductGroup) TableName() string { return "product.product_groups" }
