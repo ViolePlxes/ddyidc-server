@@ -104,7 +104,44 @@ func (s *Service) CreateDomain(ctx context.Context, userID int64, input DomainIn
 func (s *Service) Domains(ctx context.Context, userID int64) ([]DomainRecord, error) {
 	var rows []DomainRecord
 	err := s.db.WithContext(ctx).Table(domainsTable).Where("user_id=? AND deleted=0", userID).Order("id DESC").Find(&rows).Error
-	return rows, err
+	if err != nil {
+		return nil, err
+	}
+	s.fillAccountProvider(ctx, rows)
+	return rows, nil
+}
+
+// fillAccountProvider 给域名补上所属上游的类型，前端「线路」列直接展示。
+// 一个查询把用到的账号一次取出来，避免 N+1；账号表还没有 provider 列时静默跳过（老库未迁移）。
+func (s *Service) fillAccountProvider(ctx context.Context, rows []DomainRecord) {
+	if len(rows) == 0 {
+		return
+	}
+	ids := make([]int64, 0, len(rows))
+	seen := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		if row.AccountID != 0 && !seen[row.AccountID] {
+			seen[row.AccountID] = true
+			ids = append(ids, row.AccountID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	var accounts []struct {
+		ID       int64
+		Provider string
+	}
+	if err := s.db.WithContext(ctx).Table(accountsTable).Select("id,provider").Where("id IN ?", ids).Find(&accounts).Error; err != nil {
+		return
+	}
+	byID := make(map[int64]string, len(accounts))
+	for _, item := range accounts {
+		byID[item.ID] = providerKind(item.Provider)
+	}
+	for i := range rows {
+		rows[i].AccountProvider = byID[rows[i].AccountID]
+	}
 }
 
 func (s *Service) AdminDomains(ctx context.Context, keyword string) ([]DomainRecord, error) {
@@ -114,8 +151,11 @@ func (s *Service) AdminDomains(ctx context.Context, keyword string) ([]DomainRec
 		like := "%" + keyword + "%"
 		q = q.Where("d.domain LIKE ? OR c.username LIKE ? OR d.service_no LIKE ?", like, like, like)
 	}
-	err := q.Order("d.id DESC").Scan(&rows).Error
-	return rows, err
+	if err := q.Order("d.id DESC").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	s.fillAccountProvider(ctx, rows)
+	return rows, nil
 }
 
 func (s *Service) domain(ctx context.Context, id int64) (DomainRecord, error) {
@@ -124,7 +164,25 @@ func (s *Service) domain(ctx context.Context, id int64) (DomainRecord, error) {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return row, ErrNotFound
 	}
-	return row, err
+	if err != nil {
+		return row, err
+	}
+	if provider, lookupErr := s.accountProviderOf(ctx, row.AccountID); lookupErr == nil {
+		row.AccountProvider = provider
+	}
+	return row, nil
+}
+
+// accountProviderOf 单独查一个账号的上游类型（详情页用）。
+func (s *Service) accountProviderOf(ctx context.Context, accountID int64) (string, error) {
+	if accountID == 0 {
+		return "", ErrNotFound
+	}
+	var kind string
+	if err := s.db.WithContext(ctx).Table(accountsTable).Select("provider").Where("id=?", accountID).Scan(&kind).Error; err != nil {
+		return "", err
+	}
+	return providerKind(kind), nil
 }
 func (s *Service) userDomain(ctx context.Context, userID, id int64) (DomainRecord, error) {
 	row, err := s.domain(ctx, id)

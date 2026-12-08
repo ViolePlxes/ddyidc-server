@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"ddyidc/internal/cdnsell/provider"
-	"ddyidc/internal/cdnsell/provider/ksyun"
 	orderdom "ddyidc/internal/order/domain"
 	"ddyidc/internal/shared/snowflake"
 	cryptoutil "ddyidc/pkg/crypto"
@@ -47,10 +46,22 @@ type Service struct {
 	statisticsMu    sync.Mutex
 	statisticsCache map[string]statisticsCacheEntry
 	statisticsGate  chan struct{}
+
+	// 上游路由：accountSecret 读到账号时登记 AK → 实现，worker 侧无需改动（见 router.go）。
+	wangsu      WangsuOptions
+	providersMu sync.Mutex
+	providers   map[string]provider.Provider
+	routes      sync.Map
 }
 
-func NewService(db *gorm.DB, key []byte, notifier Notifier) *Service {
-	return &Service{db: db, key: key, notifier: notifier, cloud: ksyun.New(), now: time.Now}
+func NewService(db *gorm.DB, key []byte, notifier Notifier, options ...Option) *Service {
+	s := &Service{db: db, key: key, notifier: notifier, now: time.Now}
+	for _, apply := range options {
+		apply(s)
+	}
+	// s.cloud 保留为路由层：存量金山链路行为不变，网宿账号自动落到新实现。
+	s.cloud = &cloudRouter{service: s}
+	return s
 }
 
 func (s *Service) EnsureSchema(ctx context.Context) error {
@@ -108,6 +119,7 @@ func (s *Service) Accounts(ctx context.Context) ([]UpstreamAccount, error) {
 	var rows []UpstreamAccount
 	e := s.db.WithContext(ctx).Table(accountsTable).Order("sort,id").Find(&rows).Error
 	for i := range rows {
+		_, rows[i].HasAPIKey = s.apiKeyFor(ctx, rows[i].ID)
 		rows[i].sanitize()
 	}
 	return rows, e
@@ -122,7 +134,7 @@ func (s *Service) SaveAccount(ctx context.Context, v *UpstreamAccount) error {
 		}
 		v.ID = snowflake.GenID()
 	}
-	data := map[string]any{"name": strings.TrimSpace(v.Name), "status": v.Status, "sort": v.Sort}
+	data := map[string]any{"name": strings.TrimSpace(v.Name), "status": v.Status, "sort": v.Sort, "provider": providerKind(v.Provider)}
 	if v.AccessKey != "" {
 		enc, e := cryptoutil.Encrypt(v.AccessKey, s.key)
 		if e != nil {
@@ -136,6 +148,14 @@ func (s *Service) SaveAccount(ctx context.Context, v *UpstreamAccount) error {
 			return e
 		}
 		data["sk_encrypted"] = enc
+	}
+	// API Key 只有网宿上传证书才需要；留空表示"不修改"，金山账号可以一直为空。
+	if v.APIKey != "" {
+		enc, e := cryptoutil.Encrypt(v.APIKey, s.key)
+		if e != nil {
+			return e
+		}
+		data["api_key_encrypted"] = enc
 	}
 	if v.AccessKey != "" || v.SecretKey != "" {
 		data["last_test_time"] = nil
@@ -177,7 +197,34 @@ func (s *Service) accountSecret(ctx context.Context, id int64) (UpstreamAccount,
 		return row, provider.Account{}, e
 	}
 	sk, e := cryptoutil.Decrypt(row.SKEncrypted, s.key)
-	return row, provider.Account{AccessKey: ak, SecretKey: sk}, e
+	if e != nil {
+		return row, provider.Account{}, e
+	}
+	account := provider.Account{AccessKey: ak, SecretKey: sk}
+	if apiKey, ok := s.apiKeyFor(ctx, row.ID); ok {
+		account.APIKey = apiKey
+	}
+	// 每次取到账号就登记一次路由：worker 后续的 s.cloud.XXX 会落到该账号的上游实现上。
+	s.registerProvider(row, account)
+	return row, account, nil
+}
+
+// apiKeyFor 单独查网宿证书上传要用的 API Key。
+// 单列单独查是刻意的：老库还没跑 078 迁移时这里只会拿到"未知列"错误并当作没配置，
+// 不会让整个账号读取失败。
+func (s *Service) apiKeyFor(ctx context.Context, id int64) (string, bool) {
+	var encrypted string
+	if err := s.db.WithContext(ctx).Table(accountsTable).Select("api_key_encrypted").Where("id=?", id).Scan(&encrypted).Error; err != nil {
+		return "", false
+	}
+	if strings.TrimSpace(encrypted) == "" {
+		return "", false
+	}
+	plain, err := cryptoutil.Decrypt(encrypted, s.key)
+	if err != nil || strings.TrimSpace(plain) == "" {
+		return "", false
+	}
+	return plain, true
 }
 func (s *Service) TestAccount(ctx context.Context, id int64) error {
 	_, account, e := s.accountSecret(ctx, id)
@@ -634,6 +681,7 @@ func (s *Service) RunUsageSync(ctx context.Context) error {
 	}
 	var domains []struct {
 		ID, UserID, AccountID   int64
+		Domain                  string
 		ServiceNo, BusinessType string
 	}
 	if err = s.db.WithContext(ctx).Table(domainsTable).Where("deleted=0 AND service_no<>''").Find(&domains).Error; err != nil {
@@ -669,7 +717,8 @@ func (s *Service) RunUsageSync(ctx context.Context) error {
 		if e = s.waitCloudGap(ctx); e != nil {
 			return e
 		}
-		points, e := s.cloud.GetUsage(ctx, account, provider.Domain{ServiceNo: d.ServiceNo, BusinessType: d.BusinessType}, start, queryEnd)
+		// 网宿报表只支持按域名过滤，Domain.Hostname 必须一起传下去（任务书 3.0）。
+		points, e := s.cloud.GetUsage(ctx, account, provider.Domain{ServiceNo: d.ServiceNo, BusinessType: d.BusinessType, Hostname: d.Domain}, start, queryEnd)
 		if e != nil {
 			failures = append(failures, fmt.Errorf("CDN域名%d用量查询失败: %w", d.ID, e))
 			continue

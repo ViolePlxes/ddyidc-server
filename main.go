@@ -275,14 +275,22 @@ func main() {
 		Cron                  *distsync.Config      `json:",optional"`
 		Network               clientip.Config       `json:",optional"`
 		VisitAnalytics        visitanalytics.Config `json:",optional"`
-		MySQL                 db.Config
-		Redis                 cache.Config
-		Notify                notify.Config
-		Update                update.Config
-		RemoteConsole         remoteconsole.Config
-		Payment               struct{ AlipaySecretFile string }
-		Crypto                struct{ AESKey string }
-		JWT                   struct {
+		CdnSell               struct {
+			Wangsu struct {
+				Enabled    bool    `json:",default=false"`
+				BaseUrl    string  `json:",default=https://open.chinanetcenter.com"`
+				Qps        float64 `json:",default=1"`
+				TimeoutSec int     `json:",default=30"`
+			} `json:",optional"`
+		} `json:",optional"`
+		MySQL         db.Config
+		Redis         cache.Config
+		Notify        notify.Config
+		Update        update.Config
+		RemoteConsole remoteconsole.Config
+		Payment       struct{ AlipaySecretFile string }
+		Crypto        struct{ AESKey string }
+		JWT           struct {
 			AccessSecret  string
 			AccessExpire  int64
 			RefreshSecret string
@@ -524,7 +532,12 @@ func main() {
 	}
 	var cronStarts []func(context.Context)
 	proc.AddShutdownListener(func() { draining.Store(true) })
-	registerRoutes(server, notifyManager, updateManager, authManager, []byte(c.Crypto.AESKey), c.RemoteConsole, c.Payment.AlipaySecretFile, &cronStarts, paths, visitService)
+	registerRoutes(server, notifyManager, updateManager, authManager, []byte(c.Crypto.AESKey), c.RemoteConsole, c.Payment.AlipaySecretFile, &cronStarts, paths, visitService, cdnsell.WangsuOptions{
+		Enabled: c.CdnSell.Wangsu.Enabled,
+		BaseURL: c.CdnSell.Wangsu.BaseUrl,
+		QPS:     c.CdnSell.Wangsu.Qps,
+		Timeout: time.Duration(c.CdnSell.Wangsu.TimeoutSec) * time.Second,
+	})
 	cronStarts = append(cronStarts, visitService.StartMaintenance)
 	cronStarts = append(cronStarts, notifyManager.StartExpiryScanner, notifyManager.StartDigestWorker, balance.New(db.G).StartReconciliation,
 		func(ctx context.Context) { balance.New(db.G).StartNotifications(ctx, notifyManager) },
@@ -558,7 +571,7 @@ func initRepositories() {
 	repositories.Payment = paymentrepo.NewRepository(db.G)
 }
 
-func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateManager *update.Manager, jwt *auth.Manager, snapshotKey []byte, remoteConfig remoteconsole.Config, alipaySecretFile string, cronStarts *[]func(context.Context), paths runtimepaths.Paths, visitService *visitanalytics.Service) {
+func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateManager *update.Manager, jwt *auth.Manager, snapshotKey []byte, remoteConfig remoteconsole.Config, alipaySecretFile string, cronStarts *[]func(context.Context), paths runtimepaths.Paths, visitService *visitanalytics.Service, wangsuOptions cdnsell.WangsuOptions) {
 	if err := notification.VerifyRuntimeAccess(context.Background(), db.DB); err != nil {
 		panic(err)
 	}
@@ -661,7 +674,9 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	domains.RegisterHandlers(server, domainSvc, jwt)
 	*cronStarts = append(*cronStarts, domainSvc.Start, domainSvc.StartTemplateSync)
 	orderSvc.RegisterModuleBalancePayer("domains", domainSvc.PayBalance)
-	cdnsellSvc := cdnsell.NewService(db.G, snapshotKey, notifyManager)
+	// 网宿 CDN Pro 上游参数；AK/SK 只存在上游账号表（加密列），不从配置文件读。
+	// Wangsu.Enabled 是总开关：false 时网宿账号的任何调用都返回能力未开放，不会往网宿建资源。
+	cdnsellSvc := cdnsell.NewService(db.G, snapshotKey, notifyManager, cdnsell.WithWangsu(wangsuOptions))
 	if err := cdnsellSvc.EnsureSchema(context.Background()); err != nil {
 		panic("cdnsell schema initialization failed: " + err.Error())
 	}
