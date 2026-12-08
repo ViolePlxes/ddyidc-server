@@ -1070,20 +1070,26 @@ func TestLegacySnapshotWithCPUAndMemoryStillResolves(t *testing.T) {
 	}
 }
 
-func TestImagePickerDropsTheSecurityAgentTemplates(t *testing.T) {
-	if !imageExcluded("Ubuntu_16.04_x64_快卫士") || !imageExcluded("Windows_Server_2019_x64_快卫士") {
-		t.Fatal("the vendor's preinstalled security agent images must be filtered out")
-	}
-	if imageExcluded("Ubuntu_22.04_x64") {
-		t.Fatal("clean templates must stay sellable")
-	}
+// The vendor sells the preinstalled security-agent templates as ordinary images, so the
+// picker passes every version the line did not exclude instead of dropping them here.
+func TestImagePickerKeepsEveryVersionTheLineAllows(t *testing.T) {
 	group := imageGroup{Name: "Ubuntu", Children: []imageVersion{
 		{ID: "0207", Name: "Ubuntu_22.04_x64"},
-		{ID: "0208", Name: "Ubuntu_22.04_x64_快卫士"},
+		{ID: "0208", Name: "Ubuntu_22.04_x64_\u5feb\u536b\u58eb"},
 	}}
+
 	kept := usableImages(group, 9)
-	if len(kept) != 1 || kept[0].ID != "0207" {
-		t.Fatalf("usable images = %v, want only the clean template", kept)
+	if len(kept) != 2 {
+		t.Fatalf("usable images = %v, want both versions", kept)
+	}
+
+	excluded := imageGroup{Name: "CentOS", Children: []imageVersion{
+		{ID: "0015", Name: "CentOS_6.9_x64", ExcludeLine: []flexInt{9}},
+		{ID: "0005", Name: "CentOS_7.6_x64"},
+	}}
+
+	if kept := usableImages(excluded, 9); len(kept) != 1 || kept[0].ID != "0005" {
+		t.Fatalf("usable images = %v, want only the version line 9 allows", kept)
 	}
 }
 
