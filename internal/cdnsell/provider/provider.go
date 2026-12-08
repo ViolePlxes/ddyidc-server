@@ -10,8 +10,24 @@ var ErrDomainNotFound = errors.New("CDN domain not found")
 
 var ErrCapabilityNotOpen = errors.New("金山云当前账号未开放该 API 能力")
 
-type Account struct{ AccessKey, SecretKey string }
-type Domain struct{ ServiceNo, BusinessType string }
+// Account 是一次上游调用的凭据。
+// APIKey 只有网宿上传证书时需要（私钥必须用账号 API key 做 AES 加密），
+// 金山实现忽略该字段。
+type Account struct {
+	AccessKey string
+	SecretKey string
+	APIKey    string
+}
+
+// Domain 标识一次上游域名操作的目标。
+// Hostname 是加速域名本身：网宿流量报表只支持按 filters.hostnames 过滤，
+// 返回的 dataSeries 里没有域名/propertyId 维度，只给 ServiceNo 无法按域名取数。
+// 金山实现忽略该字段，行为不变。
+type Domain struct {
+	ServiceNo    string
+	BusinessType string
+	Hostname     string
+}
 type ResourcePackage struct {
 	ID, Name                  string
 	CapacityBytes, UsedBytes  int64
