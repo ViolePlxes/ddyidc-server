@@ -3,6 +3,7 @@ package modelcategory
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -65,10 +66,11 @@ func RegisterAdmin(server *rest.Server, db *gorm.DB, manager *auth.Manager) {
 			writeEnvelope(w, 400, nil, "供应商参数无效")
 			return
 		}
-		items, err := List(r.Context(), supplierID)
-		if err != nil {
-			writeEnvelope(w, 503, nil, "机型分类查询暂不可用")
-			return
+		// 缺少表授权（1142）时降级为"暂无已保存分类 + 关键字默认值"，页面仍可展示机型。
+		items, listErr := List(r.Context(), supplierID)
+		if listErr != nil {
+			log.Printf("MODEL-CATEGORY list supplier %d: %v", supplierID, listErr)
+			items = []Category{}
 		}
 		// models are the 机型 this supplier actually sells right now, read from the first mapped
 		// product's order page. Best effort: an upstream hiccup must not break the editor.
@@ -96,7 +98,8 @@ func RegisterAdmin(server *rest.Server, db *gorm.DB, manager *auth.Manager) {
 				writeEnvelope(w, 400, nil, err.Error())
 				return
 			}
-			writeEnvelope(w, 503, nil, "机型分类保存暂不可用")
+			log.Printf("MODEL-CATEGORY save supplier %d: %v", supplierID, err)
+			writeEnvelope(w, 503, nil, "机型分类保存失败，请检查数据库授权后重试")
 			return
 		}
 		audit := map[string]any{
