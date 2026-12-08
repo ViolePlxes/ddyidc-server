@@ -141,6 +141,15 @@ func Save(db *gorm.DB, productID int64, view View) error {
 // keeps one specification per package instead of a single collapsed one. Rows are
 // matched by PackageKey, which stays stable across syncs; a package that disappeared
 // upstream is removed, a legacy collapsed row (empty PackageKey) is replaced.
+
+// 可拆卸：处理器型号取自后台「编辑商品」。供应商同步只在本地为空时写入上游型号名，
+// 已经填写的文案保持不动，其它字段照旧跟随上游；清空该字段后同步会重新补齐。
+func keepLocalProcessorModel(current, incoming string) string {
+	if strings.TrimSpace(current) != "" {
+		return current
+	}
+	return incoming
+}
 func SavePackages(db *gorm.DB, productID int64, specs []domain.ProductSpec) error {
 	if len(specs) == 0 {
 		return nil
@@ -172,6 +181,8 @@ func SavePackages(db *gorm.DB, productID int64, specs []domain.ProductSpec) erro
 		if current, ok := byKey[row.PackageKey]; ok {
 			row.ID = current.ID
 			row.CreatedAt = current.CreatedAt
+			// 可拆卸：处理器型号允许在后台自定义，同步只补空值（见 keepLocalProcessorModel）。
+			row.ProcessorModel = keepLocalProcessorModel(current.ProcessorModel, row.ProcessorModel)
 			if err := db.Save(&row).Error; err != nil {
 				return err
 			}
