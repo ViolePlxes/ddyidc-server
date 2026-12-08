@@ -32,11 +32,13 @@ import (
 	orderrepo "ddyidc/internal/order/repository"
 	orderservice "ddyidc/internal/order/service"
 	paymenthandler "ddyidc/internal/payment/handler"
+	reconcile "ddyidc/internal/payment/reconcile"
 	paymentrepo "ddyidc/internal/payment/repository"
 	paymentservice "ddyidc/internal/payment/service"
 	"ddyidc/internal/points"
 	"ddyidc/internal/portal"
 	producthandler "ddyidc/internal/product/handler"
+	"ddyidc/internal/product/modelcategory"
 	productrepo "ddyidc/internal/product/repository"
 	"ddyidc/internal/promocoupon"
 	"ddyidc/internal/pushtransfer"
@@ -731,11 +733,13 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	*cronStarts = append(*cronStarts, instanceSvc.StartRenewalMaintenance, instanceSvc.StartExpirySyncMaintenance, instanceSvc.StartMachineRefundMaintenance, instanceSvc.StartUpgradeMaintenance, instanceSvc.StartDeliveryConsistencyMaintenance, instanceSvc.StartUnpaidPaymentRecovery)
 	durableDispatcher := paymentservice.NewDeferredDurableDispatcher(db.G, paymentCoordinator{notifier: notifyManager, groups: groupbuySvc, instances: instanceSvc, certification: certificationSvc, orders: orderSvc, marketplace: marketplaceSvc, cdnsell: cdnsellPaymentSvc, domains: domainSvc})
 	*cronStarts = append(*cronStarts, durableDispatcher.Start)
+	*cronStarts = append(*cronStarts, func(ctx context.Context) { reconcile.StartDailyConsistency(ctx, db.G) })
 	paymentSvc := paymentservice.NewService(repositories.Payment, paymentConfig, paymentChannels, durableDispatcher)
 	paymentSvc.SetRemoteDeliveryRecovery(orderSvc.ReconcileRemoteDelivery)
 	paymentSvc.SetRenewalRecovery(instanceSvc.ReconcileRenewal)
 	paymentSvc.SetRenewalPreflight(instanceSvc.VerifyRenewalPayment)
 	admintodo.RegisterProductWorkflows(server, db.G, jwt, paymentSvc)
+	reconcile.Register(server, db.G, jwt)
 	invoicehandler.RegisterHandlers(server, invoiceapi.NewApplication(db.G, map[string]invoiceapi.PaymentAdapter{
 		"order": {Checkout: func(ctx context.Context, user, id int64, channel, mode string) (any, error) {
 			return invoiceAdapterResult(paymentSvc.CreateOrder(ctx, user, id, channel, mode))
@@ -823,6 +827,13 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	})
 
 	producthandler.RegisterPublicHandlers(server, repositories.Product, upstreamservice.Default)
+	producthandler.RegisterSpecFilterToggle(server, jwt) // 可拆卸：规格筛选开关
+
+	// === 可拆卸：机型分类展示层 BEGIN（internal/product/modelcategory）===
+	// 给显示层绑定数据库；DDYIDC_CPU_MODEL_CATEGORY=off 时内部直接跳过。
+	modelcategory.Bind(db.G)
+	modelcategory.RegisterAdmin(server, db.G, jwt)
+	// === 可拆卸：机型分类展示层 END ===
 	// System route registration remains separate until its transport contract
 	// is finalized.
 }

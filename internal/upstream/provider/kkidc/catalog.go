@@ -118,6 +118,24 @@ func bandwidthOptionID(billMethod int) int { return 500 + billMethod }
 
 func isBandwidthOptionID(id int) bool { return id > 500 && id < 600 }
 
+// bandwidthRuleFloor is the smallest bandwidth a plan lets a customer buy. The rule's
+// default_size is only the picker's starting point; the real floor is the first tier's
+// start_size (3M on the CN2 lines). Reading default_size as the minimum hid the cheaper
+// 12 and 30 CNY per-M tiers and rejected anything under 10M.
+func bandwidthRuleFloor(rule bandwidthRule) int {
+	floor := rule.DefaultSize.Int()
+	for _, tier := range rule.TierRules {
+		start := tier.StartSize.Int()
+		if start <= 0 {
+			continue
+		}
+		if floor == 0 || start < floor {
+			floor = start
+		}
+	}
+	return floor
+}
+
 // bandwidthWindow is the intersection of every specification's allowed range for
 // one bill method: a value inside it is valid for all of them.
 type bandwidthWindow struct {
@@ -734,7 +752,7 @@ func (p *Provider) configOptions(plans *planListData, reference planEntry) ([]co
 		billNames[key.BillMethod] = plan.BillMethodText
 
 		if rule, ok := plans.Options.BandwidthRules[plan.OptionRefs.BandwidthRule]; ok {
-			noteBandwidthWindow(bandwidthWindows, key.BillMethod, rule.DefaultSize.Int(), rule.MaxSize.Int(), rule.DefaultIncrements.Int())
+			noteBandwidthWindow(bandwidthWindows, key.BillMethod, bandwidthRuleFloor(rule), rule.MaxSize.Int(), rule.DefaultIncrements.Int())
 		}
 		if rule, ok := plans.Options.TrafficRules[plan.OptionRefs.TrafficRule]; ok {
 			noteBandwidthWindow(bandwidthWindows, key.BillMethod, rule.DefaultBandwidth.Int(), rule.BandwidthMax.Int(), 1)

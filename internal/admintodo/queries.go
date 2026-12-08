@@ -41,26 +41,30 @@ type Entry struct {
 	// ReasonSource names the table Reason came from so the display binds the
 	// supplier document that belongs to that failure.
 	ReasonSource string `json:"reasonSource,omitempty"`
-	RefundableAmount       *string              `json:"refundableAmount,omitempty" gorm:"-"`
-	Amount                 string               `json:"amount"`
-	OrderID                string               `json:"orderId"`
-	InstanceID             string               `json:"instanceId"`
-	CreatedAt              time.Time            `json:"createdAt"`
-	UpdatedAt              time.Time            `json:"updatedAt"`
-	Href                   string               `json:"href"`
-	LastAdminID            string               `json:"lastAdminId"`
-	Actions                []string             `json:"actions" gorm:"-"`
-	IPAddress              string               `json:"ipAddress,omitempty"`
-	RenewalSyncedAt        int64                `json:"renewalSyncedAt,omitempty" gorm:"-"`
-	RenewalStale           bool                 `json:"renewalStale,omitempty" gorm:"-"`
-	BillingCycle           string               `json:"billingCycle,omitempty" gorm:"-"`
-	ExpiresAt              *time.Time           `json:"expiresAt,omitempty" gorm:"-"`
-	UpstreamOrderID        string               `json:"upstreamOrderId,omitempty" gorm:"-"`
-	UpstreamBillingURL     string               `json:"upstreamBillingUrl,omitempty" gorm:"-"`
+	// Kind, ChangeNo and TargetName describe what opened a manual-product row.
+	Kind               string     `json:"kind,omitempty"`
+	ChangeNo           string     `json:"changeNo,omitempty"`
+	TargetName         string     `json:"targetName,omitempty"`
+	RefundableAmount   *string    `json:"refundableAmount,omitempty" gorm:"-"`
+	Amount             string     `json:"amount"`
+	OrderID            string     `json:"orderId"`
+	InstanceID         string     `json:"instanceId"`
+	CreatedAt          time.Time  `json:"createdAt"`
+	UpdatedAt          time.Time  `json:"updatedAt"`
+	Href               string     `json:"href"`
+	LastAdminID        string     `json:"lastAdminId"`
+	Actions            []string   `json:"actions" gorm:"-"`
+	IPAddress          string     `json:"ipAddress,omitempty"`
+	RenewalSyncedAt    int64      `json:"renewalSyncedAt,omitempty" gorm:"-"`
+	RenewalStale       bool       `json:"renewalStale,omitempty" gorm:"-"`
+	BillingCycle       string     `json:"billingCycle,omitempty" gorm:"-"`
+	ExpiresAt          *time.Time `json:"expiresAt,omitempty" gorm:"-"`
+	UpstreamOrderID    string     `json:"upstreamOrderId,omitempty" gorm:"-"`
+	UpstreamBillingURL string     `json:"upstreamBillingUrl,omitempty" gorm:"-"`
 	// UpstreamOrderState explains an empty UpstreamOrderID: the platform order
 	// exists (or is being placed) but the supplier document is not known yet.
 	UpstreamOrderState string `json:"upstreamOrderState,omitempty" gorm:"-"`
-	Revision               string               `json:"revision,omitempty"`
+	Revision           string `json:"revision,omitempty"`
 }
 type Filter struct {
 	includeNormal                                                   bool // Internal action lookup; never accepted from HTTP parameters.

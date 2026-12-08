@@ -39,7 +39,7 @@ type Repository interface {
 	ListAdminProducts(context.Context, int, int, *int64) ([]*AdminProduct, int64, error)
 	ListAdminGroups(context.Context, int64) ([]*AdminProductGroup, error)
 	CreateAdminGroup(context.Context, *dom.ProductGroup) error
-	UpdateAdminGroup(context.Context, int64, string, string, uint8) error
+	UpdateAdminGroup(context.Context, int64, string, string, uint8, string, string, string) error
 	DeleteAdminGroup(context.Context, int64) error
 	SetAdminGroupHidden(context.Context, int64, bool) error
 	SortAdminGroups(context.Context, int64, []int64) error
@@ -81,11 +81,15 @@ type PublicProduct struct {
 }
 
 type PublicGroup struct {
-	ID       string `json:"id"`
-	ParentID string `json:"parentId"`
-	Name     string `json:"name"`
-	Sort     int    `json:"sort"`
-	Status   uint8  `json:"status"`
+	ID              string `json:"id"`
+	ParentID        string `json:"parentId"`
+	Name            string `json:"name"`
+	Sort            int    `json:"sort"`
+	Status          uint8  `json:"status"`
+	BadgeText       string `json:"badgeText"`
+	BadgeVariant    string `json:"badgeVariant"`
+	BadgeAppearance string `json:"badgeAppearance"`
+	ShowSpecFilter  uint8  `json:"showSpecFilter"`
 }
 
 // PublicProductDetail keeps the upstream link private to the transport layer
@@ -442,7 +446,7 @@ func (r *GormRepository) CreateAdminGroup(c context.Context, group *dom.ProductG
 	})
 }
 
-func (r *GormRepository) UpdateAdminGroup(c context.Context, id int64, name, icon string, status uint8) error {
+func (r *GormRepository) UpdateAdminGroup(c context.Context, id int64, name, icon string, status uint8, badgeText, badgeVariant, badgeAppearance string) error {
 	var count int64
 	if err := r.db.WithContext(c).Table(groupTable).Where("id = ?", id).Count(&count).Error; err != nil {
 		return err
@@ -450,7 +454,10 @@ func (r *GormRepository) UpdateAdminGroup(c context.Context, id int64, name, ico
 	if count == 0 {
 		return ErrGroupNotFound
 	}
-	return r.db.WithContext(c).Table(groupTable).Where("id = ?", id).Updates(map[string]any{"name": name, "icon": icon, "status": status}).Error
+	return r.db.WithContext(c).Table(groupTable).Where("id = ?", id).Updates(map[string]any{
+		"name": name, "icon": icon, "status": status,
+		"badge_text": badgeText, "badge_variant": badgeVariant, "badge_appearance": badgeAppearance,
+	}).Error
 }
 
 func (r *GormRepository) DeleteAdminGroup(c context.Context, id int64) error {
@@ -523,7 +530,7 @@ func (r *GormRepository) MoveProducts(c context.Context, ids []int64, targetGrou
 
 func (r *GormRepository) ListPublicGroups(c context.Context) (out []*PublicGroup, e error) {
 	e = r.db.WithContext(c).Table(groupTable + " AS g").
-		Select("g.id, g.parent_id, g.name, g.sort, g.status").
+		Select("g.id, g.parent_id, g.name, g.sort, g.status, g.badge_text, g.badge_variant, g.badge_appearance, g.show_spec_filter").
 		Joins("LEFT JOIN product.product_groups AS parent ON parent.id = g.parent_id").
 		Where("g.tenant_id = 0 AND g.status = 1 AND (g.parent_id = 0 OR parent.status = 1)").
 		Order(`COALESCE(parent.sort,g.sort) ASC,COALESCE(parent.id,g.id) ASC, CASE WHEN g.parent_id=0 THEN 0 ELSE 1 END ASC,g.sort ASC,g.id ASC`).Scan(&out).Error

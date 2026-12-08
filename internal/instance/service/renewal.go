@@ -344,7 +344,7 @@ func (s *Service) CreateRenewalIntent(ctx context.Context, customer, id int64, c
 				}
 				mismatch := previous.Cycle != cycle || previous.Duration != selected.Duration || previous.Cost != selected.Cost || o.TotalAmount != int64(amount)
 				if o.Status == 1 && mismatch && previous.Cycle == cycle && s.renewalPriceCorrector != nil {
-					if previous.State != "unpaid" || previous.InvoiceID != "" || !previous.BaseExpiry.Equal(expiry) {
+					if previous.State != "unpaid" || previous.InvoiceID != "" {
 						return renewalquote.Unverified()
 					}
 					net, e := s.renewalPriceCorrector(ctx, tx, customer, previous.OrderID, int64(amount))
@@ -358,7 +358,8 @@ func (s *Service) CreateRenewalIntent(ctx context.Context, customer, id int64, c
 					return nil
 				}
 				if o.Status == 1 && mismatch {
-					if previous.State != "unpaid" || previous.InvoiceID != "" || s.renewalReplacementCancel == nil {
+					invoicedUnpaid := previous.State == "invoiced_verified" && previous.InvoiceID != ""
+					if (previous.State != "unpaid" && !invoicedUnpaid) || s.renewalReplacementCancel == nil {
 						return &renewalquote.Error{Code: "RENEWAL_PRICE_CHANGED", OldOrderID: strconv.FormatInt(o.ID, 10), OldAmount: balance.Money(o.TotalAmount).String(), NewAmount: selected.Amount}
 					}
 					intent.ReplaceOrderID = strconv.FormatInt(o.ID, 10)
