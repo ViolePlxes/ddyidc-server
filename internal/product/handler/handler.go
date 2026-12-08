@@ -2,6 +2,7 @@
 package product
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -365,6 +366,12 @@ func publicSpec(v domain.ProductSpec) map[string]any {
 	// needs them to lock the configurator and to quote exactly that package.
 	if key := strings.TrimSpace(v.PackageKey); key != "" {
 		spec["packageKey"] = key
+		// 可拆卸：机型 ID（package_key 前缀）是稳定的筛选键，分类名称与描述可以随便改。
+		if prefix, _, found := strings.Cut(key, ":"); found {
+			if modelID, convErr := strconv.Atoi(strings.TrimSpace(prefix)); convErr == nil && modelID > 0 {
+				spec["modelId"] = modelID
+			}
+		}
 	}
 	if config := strings.TrimSpace(v.UpstreamConfig); config != "" {
 		spec["upstreamConfig"] = config
@@ -417,6 +424,37 @@ func publicProductDetail(f publicDetailFields) map[string]any {
 	return out
 }
 
+// 可拆卸：给商品的 catalogSpec 补上本地机型分类的名称/描述/角标。
+// 筛选按 modelId（稳定），展示按分类表（可改），所以改字段描述不影响筛选。
+func decorateModelLabel(spec map[string]any, supplierID string) map[string]any {
+	if spec == nil || supplierID == "" || supplierID == "0" {
+		return spec
+	}
+	modelID, ok := spec["modelId"].(int)
+	if !ok || modelID <= 0 {
+		return spec
+	}
+	supplier, err := strconv.ParseInt(supplierID, 10, 64)
+	if err != nil {
+		return spec
+	}
+	items, err := modelcategory.List(context.Background(), supplier)
+	if err != nil {
+		return spec
+	}
+	for _, item := range items {
+		if item.CPUModelID != int64(modelID) {
+			continue
+		}
+		spec["modelLabel"] = item.Name
+		spec["modelDescription"] = item.Description
+		spec["modelBadgeText"] = item.BadgeText
+		spec["modelBadgeVariant"] = item.BadgeVariant
+		break
+	}
+	return spec
+}
+
 func publicProducts(values []*repository.PublicProduct) []map[string]any {
 	out := make([]map[string]any, 0, len(values))
 	for _, v := range values {
@@ -424,7 +462,7 @@ func publicProducts(values []*repository.PublicProduct) []map[string]any {
 		// leave this projection, so a customer cannot map a product to its supplier.
 		item := map[string]any{"id": v.ID, "groupId": v.GroupID, "parentGroupId": v.ParentGroupID, "groupName": v.GroupName, "name": v.Name, "stock": v.Stock, "summary": v.Summary, "description": v.Description, "price": v.Price, "cycle": v.Cycle, "sort": v.Sort, "configurable": v.SupplierID != "" && v.SupplierID != "0" && v.UpstreamProductID > 0}
 		if v.CatalogSpec != nil {
-			item["catalogSpec"] = publicSpec(*v.CatalogSpec)
+			item["catalogSpec"] = decorateModelLabel(publicSpec(*v.CatalogSpec), v.SupplierID)
 		}
 		out = append(out, item)
 	}
