@@ -83,5 +83,6 @@
   "081_group_spec_filter.sql": "73528e234644e3e2be6c5b51fb87962325fa0ca565e9a77b04f7f6e15d8d9b6a",
   "082_cdnsell_wangsu.sql": "27316d651586f9fe15c87a905c6ce434f73554dc0f8811f94910922d85b51eab",
   "083_cdnsell_wangsu_api_key.sql": "95febef1f17cb8b66276dab3e529236391091ebea5a283f4095587a5dd2fc1de",
-  "084_group_spec_fields.sql": "859bbd496b64afe27e7792deaf2a508ed1df562985ba6ed2bbf4a055f570824a"
+  "084_group_spec_fields.sql": "859bbd496b64afe27e7792deaf2a508ed1df562985ba6ed2bbf4a055f570824a",
+  "085_group_card_detail.sql": "6fea4a5f6f9afa9b3754c7808322f8715528729e476b5afc0d0172db5d098489"
 }
