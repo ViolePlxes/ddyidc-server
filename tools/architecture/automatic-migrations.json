@@ -119,5 +119,9 @@
   "083_cdnsell_wangsu_api_key.sql": {
     "sha256": "95febef1f17cb8b66276dab3e529236391091ebea5a283f4095587a5dd2fc1de",
     "rollbackCompatible": true
+  },
+  "084_group_spec_fields.sql": {
+    "sha256": "859bbd496b64afe27e7792deaf2a508ed1df562985ba6ed2bbf4a055f570824a",
+    "rollbackCompatible": true
   }
 }
