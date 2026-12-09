@@ -110,5 +110,9 @@
   "081_group_spec_filter.sql": {
     "sha256": "73528e234644e3e2be6c5b51fb87962325fa0ca565e9a77b04f7f6e15d8d9b6a",
     "rollbackCompatible": true
+  },
+  "083_group_spec_fields.sql": {
+    "sha256": "859bbd496b64afe27e7792deaf2a508ed1df562985ba6ed2bbf4a055f570824a",
+    "rollbackCompatible": true
   }
 }
