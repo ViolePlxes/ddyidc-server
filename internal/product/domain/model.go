@@ -21,6 +21,8 @@ type ProductGroup struct {
 	ShowSpecFilter uint8 `gorm:"column:show_spec_filter" json:"showSpecFilter"`
 	// SpecFields 可拆卸：分组级商品字段显隐，逗号分隔的 key；空表示全部显示。
 	SpecFields string    `gorm:"column:spec_fields" json:"specFields"`
+	// CardTags 可拆卸：订购页线路卡片的三条说明标签，逗号分隔；空表示未配置。
+	CardTags string    `gorm:"column:card_tags" json:"cardTags"`
 	Sort       int       `gorm:"column:sort" json:"sort"`
 	Status     uint8     `gorm:"column:status" json:"status"`
 	CreatedAt  time.Time `gorm:"column:created_at" json:"createdAt"`
