@@ -19,6 +19,8 @@ type ProductGroup struct {
 	BadgeAppearance string `gorm:"column:badge_appearance" json:"badgeAppearance"`
 	// ShowSpecFilter 可拆卸：开启后订购页对该分组渲染机型/规格筛选，默认关闭。
 	ShowSpecFilter uint8 `gorm:"column:show_spec_filter" json:"showSpecFilter"`
+	// ShowModelCards 可拆卸：分组级「显示机型卡片」开关，默认关闭。
+	ShowModelCards uint8 `gorm:"column:show_model_cards" json:"showModelCards"`
 	// SpecFields 可拆卸：分组级商品字段显隐，逗号分隔的 key；空表示全部显示。
 	SpecFields string    `gorm:"column:spec_fields" json:"specFields"`
 	// CardTags 可拆卸：订购页线路卡片的三条说明标签，逗号分隔；空表示未配置。

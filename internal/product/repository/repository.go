@@ -90,6 +90,7 @@ type PublicGroup struct {
 	BadgeVariant    string `json:"badgeVariant"`
 	BadgeAppearance string `json:"badgeAppearance"`
 	ShowSpecFilter  uint8  `json:"showSpecFilter"`
+	ShowModelCards  uint8  `json:"showModelCards"`
 	SpecFields      string `json:"specFields"`
 	CardTags        string `json:"cardTags"`
 }
@@ -532,7 +533,7 @@ func (r *GormRepository) MoveProducts(c context.Context, ids []int64, targetGrou
 
 func (r *GormRepository) ListPublicGroups(c context.Context) (out []*PublicGroup, e error) {
 	e = r.db.WithContext(c).Table(groupTable + " AS g").
-		Select("g.id, g.parent_id, g.name, g.sort, g.status, g.badge_text, g.badge_variant, g.badge_appearance, g.show_spec_filter, g.spec_fields, g.card_tags").
+		Select("g.id, g.parent_id, g.name, g.sort, g.status, g.badge_text, g.badge_variant, g.badge_appearance, g.show_spec_filter, g.show_model_cards, g.spec_fields, g.card_tags").
 		Joins("LEFT JOIN product.product_groups AS parent ON parent.id = g.parent_id").
 		Where("g.tenant_id = 0 AND g.status = 1 AND (g.parent_id = 0 OR parent.status = 1)").
 		Order(`COALESCE(parent.sort,g.sort) ASC,COALESCE(parent.id,g.id) ASC, CASE WHEN g.parent_id=0 THEN 0 ELSE 1 END ASC,g.sort ASC,g.id ASC`).Scan(&out).Error

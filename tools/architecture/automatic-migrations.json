@@ -126,5 +126,9 @@
   "085_group_card_detail.sql": {
     "sha256": "6fea4a5f6f9afa9b3754c7808322f8715528729e476b5afc0d0172db5d098489",
     "rollbackCompatible": true
+  },
+  "086_group_model_cards.sql": {
+    "sha256": "53652397cefa84a883bbf82b6f1f2a582aa294a4707ab8ef56329e26753ad4e2",
+    "rollbackCompatible": true
   }
 }

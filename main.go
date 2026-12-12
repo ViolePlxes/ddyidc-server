@@ -829,6 +829,7 @@ func registerRoutes(server *rest.Server, notifyManager *notify.Manager, updateMa
 	producthandler.RegisterPublicHandlers(server, repositories.Product, upstreamservice.Default)
 	producthandler.RegisterSpecFilterToggle(server, jwt) // 可拆卸：规格筛选开关
 	producthandler.RegisterSpecFieldsToggle(server, jwt) // 可拆卸：字段显隐
+	producthandler.RegisterModelCardsToggle(server, jwt) // 可拆卸：显示机型卡片开关
 	producthandler.RegisterCardDetail(server, jwt) // 可拆卸：线路卡片详情
 
 	// === 可拆卸：机型分类展示层 BEGIN（internal/product/modelcategory）===
