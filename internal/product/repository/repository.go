@@ -118,6 +118,10 @@ type AdminProduct struct {
 type AdminProductGroup struct {
 	dom.ProductGroup
 	ProductCount int64 `json:"productCount"`
+	// SupplierID/SupplierType 让后台知道这个分组卖的是哪家上游的商品，
+	// kkidc 分组据此在自己的编辑区里显示机型分类编辑器。
+	SupplierID   int64  `json:"supplierId,string"`
+	SupplierType string `json:"supplierType"`
 }
 type GormRepository struct{ db *gorm.DB }
 
@@ -417,7 +421,17 @@ func (r *GormRepository) ListAdminGroups(c context.Context, parentID int64) (out
 					(p.group_id = g.id OR p.group_id IN (SELECT child.id FROM product.product_groups child WHERE child.parent_id = g.id))
 			) ELSE (
 				SELECT COUNT(*) FROM product.products p WHERE p.status = 1 AND p.hidden = 0 AND p.group_id = g.id
-			) END AS product_count`).
+			) END AS product_count,
+			COALESCE((SELECT s.id FROM product.upstream_products up
+				JOIN common.suppliers s ON s.id = up.supplier_id
+				WHERE up.product_id IN (SELECT p.id FROM product.products p
+					WHERE p.group_id = g.id OR p.group_id IN (SELECT child.id FROM product.product_groups child WHERE child.parent_id = g.id))
+				LIMIT 1), 0) AS supplier_id,
+			COALESCE((SELECT s.type FROM product.upstream_products up
+				JOIN common.suppliers s ON s.id = up.supplier_id
+				WHERE up.product_id IN (SELECT p.id FROM product.products p
+					WHERE p.group_id = g.id OR p.group_id IN (SELECT child.id FROM product.product_groups child WHERE child.parent_id = g.id))
+				LIMIT 1), '') AS supplier_type`).
 		Where("g.tenant_id = 0 AND g.parent_id = ?", parentID).
 		Order("g.sort ASC, g.id ASC").Scan(&out).Error
 	return
