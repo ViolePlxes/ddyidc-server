@@ -74,7 +74,9 @@ func RegisterAdmin(server *rest.Server, db *gorm.DB, manager *auth.Manager) {
 		}
 		// models are the 机型 this supplier actually sells right now, read from the first mapped
 		// product's order page. Best effort: an upstream hiccup must not break the editor.
-		models := discoverModels(r.Context(), db, strconv.FormatInt(supplierID, 10))
+		// groupId 让编辑器只看当前分组在售的机型（同一供应商不同分组机型不同）。
+		groupID, _ := strconv.ParseInt(r.URL.Query().Get("groupId"), 10, 64)
+		models := discoverModels(r.Context(), db, strconv.FormatInt(supplierID, 10), groupID)
 		writeEnvelope(w, 200, map[string]any{"items": items, "models": models, "admin": strconv.FormatInt(admin, 10)}, "")
 	}})
 
@@ -126,7 +128,7 @@ func RegisterAdmin(server *rest.Server, db *gorm.DB, manager *auth.Manager) {
 // 先按已落库的规格快照聚合（upstream_config 里的 "203" 就是机型选项 id），
 // 这样能拿到该供应商所有分组/所有商品的机型，而不是某一个商品的机型下拉。
 // 快照为空时再退回「读第一个商品的订单页」的老办法。
-func discoverModels(ctx context.Context, db *gorm.DB, supplierKey string) []map[string]any {
+func discoverModels(ctx context.Context, db *gorm.DB, supplierKey string, groupID int64) []map[string]any {
 	out := []map[string]any{}
 	if db == nil {
 		return out
@@ -135,16 +137,22 @@ func discoverModels(ctx context.Context, db *gorm.DB, supplierKey string) []map[
 		CPUModelID int64  `gorm:"column:cpu_model_id"`
 		Name       string `gorm:"column:name"`
 	}
+	scope := ""
+	args := []any{supplierKey}
+	if groupID > 0 {
+		scope = " AND (p.group_id = ? OR p.group_id IN (SELECT child.id FROM product.product_groups child WHERE child.parent_id = ?))"
+		args = append(args, groupID, groupID)
+	}
 	if err := db.WithContext(ctx).Raw(`
 		SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(s.upstream_config, '$."203"')) AS UNSIGNED) AS cpu_model_id,
 		       MAX(NULLIF(s.processor_model, '')) AS name
 		FROM product.product_specs s
 		JOIN product.products p ON p.id = s.product_id
 		JOIN product.upstream_products up ON up.product_id = p.id
-		WHERE up.supplier_id = ? AND COALESCE(s.upstream_config, '') <> ''
+		WHERE up.supplier_id = ? AND COALESCE(s.upstream_config, '') <> ''`+scope+`
 		GROUP BY cpu_model_id
 		HAVING cpu_model_id > 0
-		ORDER BY cpu_model_id`, supplierKey).Scan(&rows).Error; err == nil {
+		ORDER BY cpu_model_id`, args...).Scan(&rows).Error; err == nil {
 		for _, row := range rows {
 			name := strings.TrimSpace(row.Name)
 			if name == "" {
